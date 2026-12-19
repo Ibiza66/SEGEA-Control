@@ -1,5 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+
 import { VehicleStatus } from "../../types/Vehicle";
 import { Theme } from "@/src/theme/theme";
 
@@ -25,11 +32,17 @@ export default function VehicleCard({
   onPress,
 }: Props) {
   const estadoColor =
-  estado === "Activo"
-    ? Theme.colors.success
-    : estado === "Mantenimiento"
-    ? Theme.colors.warning
-    : Theme.colors.danger;
+    estado === "Activo"
+      ? Theme.colors.success
+      : estado === "Mantenimiento"
+      ? Theme.colors.warning
+      : Theme.colors.danger;
+
+  const kilometrajeTexto =
+    typeof kilometraje === "number" &&
+    Number.isFinite(kilometraje)
+      ? `${kilometraje.toLocaleString("es-CL")} km`
+      : "Km sin registrar";
 
   return (
     <Pressable
@@ -39,7 +52,10 @@ export default function VehicleCard({
     >
       <View style={styles.left}>
         {foto ? (
-          <Image source={{ uri: foto }} style={styles.image} />
+          <Image
+            source={{ uri: foto }}
+            style={styles.image}
+          />
         ) : (
           <Ionicons
             name="car-sport"
@@ -50,20 +66,31 @@ export default function VehicleCard({
         )}
 
         <View style={styles.info}>
-          <Text style={styles.patente}>{patente}</Text>
+          <Text style={styles.patente}>
+            {patente}
+          </Text>
 
           <Text style={styles.modelo}>
             {marca} {modelo}
           </Text>
 
           <Text style={styles.anio}>
-  Año {anio} • {kilometraje.toLocaleString()} km
-</Text>
+            Año {anio ?? "—"} • {kilometrajeTexto}
+          </Text>
         </View>
       </View>
 
-      <View style={[styles.badge, { backgroundColor: estadoColor }]}>
-        <Text style={styles.badgeText}>{estado}</Text>
+      <View style={styles.footer}>
+        <View
+          style={[
+            styles.badge,
+            { backgroundColor: estadoColor },
+          ]}
+        >
+          <Text style={styles.badgeText}>
+            {estado}
+          </Text>
+        </View>
       </View>
     </Pressable>
   );
@@ -75,16 +102,10 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 16,
     marginBottom: 15,
-
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-
     ...Theme.shadows.md,
   },
 
   left: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
   },
@@ -95,6 +116,7 @@ const styles = StyleSheet.create({
 
   info: {
     flex: 1,
+    minWidth: 0,
   },
 
   patente: {
@@ -115,20 +137,25 @@ const styles = StyleSheet.create({
     color: Theme.colors.textSecondary,
   },
 
+  footer: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    marginTop: 10,
+  },
+
   badge: {
-    marginLeft: 12,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
-    minWidth: 90,
     alignItems: "center",
   },
 
   badgeText: {
     color: "#FFF",
     fontWeight: "600",
-    fontSize: Theme.typography.overline
+    fontSize: Theme.typography.overline,
   },
+
   image: {
     width: 70,
     height: 70,

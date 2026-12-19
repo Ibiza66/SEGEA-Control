@@ -1,26 +1,30 @@
 import DateTimePicker from "@react-native-community/datetimepicker";
+import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import {
-    Alert,
-    Image,
-    Keyboard,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableWithoutFeedback,
-    View,
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
+
 import { addVehicle, updateVehicle } from "../../services/vehicle.service";
 import { Vehicle, VehicleStatus } from "../../types/Vehicle";
+
 import AppInput from "../ui/AppInput";
 import AppSelect from "../ui/AppSelect";
 import PrimaryButton from "../ui/PrimaryButton";
+import GradientBackground from "../layout/GradientBackground";
+
 import { Theme } from "@/src/theme/theme";
 
 type VehicleFormProps = {
@@ -28,97 +32,143 @@ type VehicleFormProps = {
   vehicle?: Vehicle;
 };
 
-export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
+export default function VehicleForm({
+  mode,
+  vehicle,
+}: VehicleFormProps) {
+  const insets = useSafeAreaInsets();
+
   const [patente, setPatente] = useState(vehicle?.patente ?? "");
   const [marca, setMarca] = useState(vehicle?.marca ?? "");
   const [modelo, setModelo] = useState(vehicle?.modelo ?? "");
-  const [anio, setAnio] = useState(vehicle?.anio.toString() ?? "");
+  const [anio, setAnio] = useState(vehicle?.anio?.toString() ?? "");
   const [color, setColor] = useState(vehicle?.color ?? "");
+
   const [kilometraje, setKilometraje] = useState(
-    vehicle?.kilometraje.toString() ?? "",
+    vehicle?.kilometraje?.toString() ?? ""
   );
 
   const [estado, setEstado] = useState<VehicleStatus>(
-    vehicle?.estado ?? "Activo",
+    vehicle?.estado ?? "Activo"
   );
 
   const [revisionTecnica, setRevisionTecnica] = useState(
-    vehicle?.revisionTecnica ?? new Date(),
+    vehicle?.revisionTecnica ?? new Date()
   );
+
   const [mantencion, setMantencion] = useState(
-    vehicle?.mantencion ?? new Date(),
+    vehicle?.mantencion ?? new Date()
   );
 
   const [mostrarRevision, setMostrarRevision] = useState(false);
   const [mostrarMantencion, setMostrarMantencion] = useState(false);
 
   const [observaciones, setObservaciones] = useState(
-    vehicle?.observaciones ?? "",
+    vehicle?.observaciones ?? ""
   );
+
   const [foto, setFoto] = useState(vehicle?.foto ?? "");
 
   const guardarVehiculo = async () => {
-    if (!patente || !marca || !modelo || !anio || !color || !kilometraje) {
-      Alert.alert("Campos incompletos", "Complete toda la información.");
+    if (
+      !patente ||
+      !marca.trim() ||
+      !modelo.trim() ||
+      !anio ||
+      !color.trim() ||
+      !kilometraje
+    ) {
+      Alert.alert(
+        "Campos incompletos",
+        "Complete toda la información."
+      );
       return;
     }
 
     if (patente.length !== 8) {
       Alert.alert(
         "Patente inválida",
-        "La patente debe tener el formato AA-BB-11.",
+        "La patente debe tener el formato AA-BB-11."
+      );
+      return;
+    }
+
+    const anioNumero = Number(anio);
+    const kilometrajeNumero = Number(kilometraje);
+
+    if (
+      !/^\d{4}$/.test(anio) ||
+      anioNumero < 1900 ||
+      anioNumero > new Date().getFullYear() + 1
+    ) {
+      Alert.alert(
+        "Año inválido",
+        "Ingrese un año válido para el vehículo."
+      );
+      return;
+    }
+
+    if (
+      !/^\d+$/.test(kilometraje) ||
+      !Number.isSafeInteger(kilometrajeNumero) ||
+      kilometrajeNumero < 0
+    ) {
+      Alert.alert(
+        "Kilometraje inválido",
+        "Ingrese un kilometraje válido."
       );
       return;
     }
 
     const nuevoVehiculo: Vehicle = {
-  id: vehicle?.id ?? `VH-${Date.now()}`,
-
-  nfcId: vehicle?.nfcId ?? "",
-
-  patente,
-  marca,
-  modelo,
-      anio: Number(anio),
-      color,
-      kilometraje: Number(kilometraje),
-
+      id: vehicle?.id ?? `VH-${Date.now()}`,
+      nfcId: vehicle?.nfcId ?? "",
+      patente,
+      marca: marca.trim(),
+      modelo: modelo.trim(),
+      anio: anioNumero,
+      color: color.trim(),
+      kilometraje: kilometrajeNumero,
       estado,
-
       revisionTecnica,
       mantencion,
-
       observaciones,
-
       foto,
     };
 
-    if (mode === "create") {
-      await addVehicle(nuevoVehiculo);
-    } else {
-      await updateVehicle(nuevoVehiculo);
-    }
+    try {
+      if (mode === "create") {
+        await addVehicle(nuevoVehiculo);
+      } else {
+        await updateVehicle(nuevoVehiculo);
+      }
 
-    Alert.alert(
-      "Éxito",
-      mode === "create"
-        ? "Vehículo registrado correctamente"
-        : "Vehículo actualizado correctamente",
-      [
-        {
-          text: "OK",
-          onPress: () => router.replace("/vehicles"),
-        },
-      ],
-    );
+      Alert.alert(
+        "Éxito",
+        mode === "create"
+          ? "Vehículo registrado correctamente"
+          : "Vehículo actualizado correctamente",
+        [
+          {
+            text: "OK",
+            onPress: () => router.replace("/vehicles"),
+          },
+        ]
+      );
+    } catch (error) {
+      console.error("Error al guardar vehículo:", error);
+
+      Alert.alert(
+        "Error",
+        "No fue posible guardar el vehículo."
+      );
+    }
   };
+
   const formatearPatente = (texto: string) => {
     let valor = texto.toUpperCase();
 
-    // Solo letras y números
     valor = valor.replace(/[^A-Z0-9]/g, "");
-
-    // Máximo 6 caracteres útiles
     valor = valor.substring(0, 6);
 
     if (valor.length <= 2) {
@@ -131,20 +181,26 @@ export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
 
     return `${valor.slice(0, 2)}-${valor.slice(2, 4)}-${valor.slice(4)}`;
   };
+
   const seleccionarFoto = async () => {
-    const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const permiso =
+      await ImagePicker.requestMediaLibraryPermissionsAsync();
 
     if (!permiso.granted) {
-      Alert.alert("Permiso requerido", "Debe permitir el acceso a la galería.");
+      Alert.alert(
+        "Permiso requerido",
+        "Debe permitir el acceso a la galería."
+      );
       return;
     }
 
-    const resultado = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [4, 3],
-      quality: 0.8,
-    });
+    const resultado =
+      await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
 
     if (!resultado.canceled) {
       setFoto(resultado.assets[0].uri);
@@ -152,19 +208,27 @@ export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-    >
-      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+    <GradientBackground>
+      <KeyboardAvoidingView
+  style={[
+    styles.keyboardContainer,
+    { paddingTop: insets.top },
+  ]}
+  behavior={
+    Platform.OS === "ios" ? "padding" : "height"
+  }
+>
         <ScrollView
           style={styles.container}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.title}>
-            {mode === "create" ? "Nuevo Vehículo" : "Editar Vehículo"}
+            {mode === "create"
+              ? "Nuevo Vehículo"
+              : "Editar Vehículo"}
           </Text>
 
           <AppInput
@@ -174,7 +238,9 @@ export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
             autoCapitalize="characters"
             autoCorrect={false}
             maxLength={8}
-            onChangeText={(texto) => setPatente(formatearPatente(texto))}
+            onChangeText={(texto) =>
+              setPatente(formatearPatente(texto))
+            }
           />
 
           <AppInput
@@ -196,6 +262,7 @@ export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
             placeholder="2024"
             keyboardType="numeric"
             value={anio}
+            maxLength={4}
             onChangeText={setAnio}
           />
 
@@ -217,7 +284,9 @@ export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
           <AppSelect
             label="Estado"
             value={estado}
-            onValueChange={(value) => setEstado(value as VehicleStatus)}
+            onValueChange={(value) =>
+              setEstado(value as VehicleStatus)
+            }
             items={[
               {
                 label: "Activo",
@@ -234,13 +303,29 @@ export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
             ]}
           />
 
-          <Text style={styles.label}>Próxima revisión técnica</Text>
+          <Text style={styles.label}>
+            Próxima revisión técnica
+          </Text>
 
           <Pressable
             style={styles.dateButton}
             onPress={() => setMostrarRevision(true)}
           >
-            <Text>📅 {revisionTecnica.toLocaleDateString("es-CL")}</Text>
+            <Ionicons
+              name="calendar-outline"
+              size={22}
+              color={Theme.colors.primary}
+            />
+
+            <Text style={styles.dateText}>
+              {revisionTecnica.toLocaleDateString("es-CL")}
+            </Text>
+
+            <Ionicons
+              name="chevron-down"
+              size={18}
+              color={Theme.colors.textSecondary}
+            />
           </Pressable>
 
           {mostrarRevision && (
@@ -251,20 +336,36 @@ export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
               onChange={(event, date) => {
                 setMostrarRevision(false);
 
-                if (date) {
+                if (date && event.type !== "dismissed") {
                   setRevisionTecnica(date);
                 }
               }}
             />
           )}
 
-          <Text style={styles.label}>Próxima mantención</Text>
+          <Text style={styles.label}>
+            Próxima mantención
+          </Text>
 
           <Pressable
             style={styles.dateButton}
             onPress={() => setMostrarMantencion(true)}
           >
-            <Text>🔧 {mantencion.toLocaleDateString("es-CL")}</Text>
+            <Ionicons
+              name="construct-outline"
+              size={22}
+              color={Theme.colors.primary}
+            />
+
+            <Text style={styles.dateText}>
+              {mantencion.toLocaleDateString("es-CL")}
+            </Text>
+
+            <Ionicons
+              name="chevron-down"
+              size={18}
+              color={Theme.colors.textSecondary}
+            />
           </Pressable>
 
           {mostrarMantencion && (
@@ -275,23 +376,39 @@ export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
               onChange={(event, date) => {
                 setMostrarMantencion(false);
 
-                if (date) {
+                if (date && event.type !== "dismissed") {
                   setMantencion(date);
                 }
               }}
             />
           )}
-          <Text style={styles.label}>Foto del vehículo</Text>
 
-          <Pressable style={styles.imageButton} onPress={seleccionarFoto}>
+          <Text style={styles.label}>
+            Foto del vehículo
+          </Text>
+
+          <Pressable
+            style={styles.imageButton}
+            onPress={seleccionarFoto}
+          >
+            <Ionicons
+              name="image-outline"
+              size={22}
+              color="#FFFFFF"
+            />
+
             <Text style={styles.imageButtonText}>
               {foto ? "Cambiar foto" : "Seleccionar foto"}
             </Text>
           </Pressable>
 
-          {foto !== "" && (
-            <Image source={{ uri: foto }} style={styles.preview} />
+          {!!foto && (
+            <Image
+              source={{ uri: foto }}
+              style={styles.preview}
+            />
           )}
+
           <AppInput
             label="Observaciones"
             placeholder="Ingrese observaciones..."
@@ -303,71 +420,98 @@ export default function VehicleForm({ mode, vehicle }: VehicleFormProps) {
 
           <View style={styles.buttonContainer}>
             <PrimaryButton
-              title={mode === "create" ? "Guardar Vehículo" : "Guardar Cambios"}
+              title={
+                mode === "create"
+                  ? "Guardar Vehículo"
+                  : "Guardar Cambios"
+              }
               onPress={guardarVehiculo}
             />
           </View>
         </ScrollView>
-      </TouchableWithoutFeedback>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </GradientBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-  flex: 1,
-  backgroundColor: "transparent",
-},
-
-  content: {
-    padding: Theme.spacing.lg,
-paddingTop: Theme.spacing.xl,
-paddingBottom: Theme.spacing.xxxl,
+  keyboardContainer: {
+    flex: 1,
   },
 
-  title: {
-  fontSize: Theme.typography.screenTitle,
-  fontWeight: "700",
-  color: Theme.colors.text,
-  marginBottom: Theme.spacing.xl,
+  container: {
+    flex: 1,
+    backgroundColor: "transparent",
+  },
+
+  content: {
+  flexGrow: 1,
+  paddingTop: Theme.spacing.md,
+  paddingHorizontal: Theme.spacing.lg,
+  paddingBottom: Theme.spacing.xxl,
 },
 
+  title: {
+    fontSize: Theme.typography.screenTitle,
+    fontWeight: "700",
+    color: Theme.colors.text,
+    marginBottom: Theme.spacing.xl,
+  },
+
   label: {
-  fontSize: Theme.typography.label,
-  fontWeight: "600",
-  color: Theme.colors.text,
-  marginBottom: Theme.spacing.xs,
-},
+    fontSize: Theme.typography.label,
+    fontWeight: "600",
+    color: Theme.colors.text,
+    marginBottom: Theme.spacing.xs,
+  },
+
   dateButton: {
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Theme.colors.surface,
     borderWidth: 1,
     borderColor: Theme.colors.border,
     borderRadius: Theme.radius.md,
-padding: Theme.spacing.md,
-marginBottom: Theme.spacing.lg,
+    padding: Theme.spacing.md,
+    marginBottom: Theme.spacing.lg,
+    minHeight: 52,
+    gap: 12,
+  },
+
+  dateText: {
+    flex: 1,
+    fontSize: Theme.typography.body,
+    color: Theme.colors.text,
   },
 
   buttonContainer: {
-  marginTop: Theme.spacing.lg,
-  marginBottom: Theme.spacing.xxl,
-},
+    marginTop: Theme.spacing.lg,
+    marginBottom: Theme.spacing.md,
+  },
+
   imageButton: {
-    backgroundColor:Theme.colors.primary,
-   padding: Theme.spacing.md,
-borderRadius: Theme.radius.md,
-marginBottom: Theme.spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    backgroundColor: Theme.colors.primary,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radius.md,
+    marginBottom: Theme.spacing.lg,
+    minHeight: 52,
   },
 
   imageButtonText: {
-    color: Theme.colors.surface,
+    color: "#FFFFFF",
     fontWeight: "600",
     fontSize: Theme.typography.body,
   },
 
   preview: {
-  width: "100%",
-  height: 220,
-  borderRadius: Theme.radius.lg,
-  marginBottom: Theme.spacing.lg,
-},
+    width: "100%",
+    height: 220,
+    borderRadius: Theme.radius.lg,
+    marginBottom: Theme.spacing.lg,
+    resizeMode: "cover",
+  },
 });

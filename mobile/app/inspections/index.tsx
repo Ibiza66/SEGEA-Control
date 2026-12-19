@@ -1,109 +1,365 @@
-
 import { useFocusEffect } from "@react-navigation/native";
 import { router } from "expo-router";
 import { useCallback, useState } from "react";
-import { vehicles } from "../../src/data/vehicles";
 import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import AppInput from "../../src/components/ui/AppInput";
 import InspectionCard from "../../src/components/cards/InspectionCard";
+import GradientBackground from "../../src/components/layout/GradientBackground";
 
+import { Theme } from "../../src/theme/theme";
 import { Inspection } from "../../src/types/Inspection";
+import { User } from "../../src/types/User";
+
 import {
   getInspections,
   loadInspections,
 } from "../../src/services/inspection.service";
 
+import {
+  getVehicles,
+  loadVehicles,
+} from "../../src/services/vehicle.service";
+
+import { getCurrentUser } from "../../src/services/auth.service";
+
+function getDateValue(fecha: string): number {
+  const parts = fecha.match(
+    /^(\d{2})[/-](\d{2})[/-](\d{4})$/
+  );
+
+  if (parts) {
+    return new Date(
+      Number(parts[3]),
+      Number(parts[2]) - 1,
+      Number(parts[1])
+    ).getTime();
+  }
+
+  const value = new Date(fecha).getTime();
+
+  return Number.isNaN(value) ? 0 : value;
+}
+
 export default function InspectionsScreen() {
+  const insets = useSafeAreaInsets();
+
+  const [user, setUser] = useState<User | null>(null);
   const [inspections, setInspections] = useState<Inspection[]>([]);
   const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useFocusEffect(
-  useCallback(() => {
-    const cargarInspecciones = async () => {
-      await loadInspections();
-      setInspections([...getInspections()]);
-    };
+    useCallback(() => {
+      let active = true;
 
-    cargarInspecciones();
-  }, [])
-);
+      async function cargarInspecciones() {
+        setLoading(true);
+        setError("");
+        setInspections([]);
+
+        try {
+          const current = await getCurrentUser();
+
+          if (!active) return;
+
+          setUser(current ?? null);
+
+          if (!current || !current.activo) {
+            router.replace("/login");
+            return;
+          }
+
+          await Promise.all([
+            loadInspections(),
+            loadVehicles(),
+          ]);
+
+          if (!active) return;
+
+          const allInspections = getInspections();
+
+          let visibleInspections: Inspection[] = [];
+
+          if (current.rol === "trabajador") {
+            visibleInspections = allInspections.filter(
+              (inspection) =>
+                inspection.trabajadorId === current.id
+            );
+          } else if (
+            current.rol === "inspector" ||
+            current.rol === "supervisor" ||
+            current.rol === "administrador"
+          ) {
+            visibleInspections = [...allInspections];
+          }
+
+          visibleInspections.sort(
+            (a, b) =>
+              getDateValue(b.fecha) - getDateValue(a.fecha)
+          );
+
+          setInspections(visibleInspections);
+        } catch (error) {
+          console.error(
+            "Error al cargar inspecciones:",
+            error
+          );
+
+          if (active) {
+            setError(
+              "No se pudieron cargar las inspecciones."
+            );
+          }
+        } finally {
+          if (active) {
+            setLoading(false);
+          }
+        }
+      }
+
+      cargarInspecciones();
+
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
+
+  const isWorker = user?.rol === "trabajador";
+
+  const vehicles = getVehicles();
 
   const filtered = inspections.filter((inspection) => {
-    const text = search.toLowerCase();
+    const text = search.trim().toLowerCase();
 
-    return (
-      inspection.inspector.toLowerCase().includes(text) ||
-      inspection.estado.toLowerCase().includes(text)
+    const vehicle = vehicles.find(
+      (v) =>
+        String(v.id) === String(inspection.vehicleId)
     );
+
+    const searchableText = [
+      inspection.trabajadorNombre,
+      inspection.inspectorNombre,
+      inspection.inspector,
+      inspection.estado,
+      inspection.fecha,
+      vehicle?.patente,
+      vehicle?.marca,
+      vehicle?.modelo,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+
+    return searchableText.includes(text);
   });
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Inspecciones</Text>
-
-      <AppInput
-        label="Buscar"
-        placeholder="Inspector o estado..."
-        value={search}
-        onChangeText={setSearch}
-      />
-
-      <ScrollView
-        contentContainerStyle={styles.list}
-        showsVerticalScrollIndicator={false}
+    <GradientBackground>
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: Math.max(
+              Theme.spacing.xxl,
+              insets.top + Theme.spacing.md
+            ),
+          },
+        ]}
       >
-        {filtered.map((inspection) => {
-  const vehicle = vehicles.find(
-    (v) => v.id === inspection.vehicleId
-  );
+        <Text style={styles.title}>
+          {isWorker
+            ? "Mis inspecciones"
+            : "Inspecciones"}
+        </Text>
 
-  return (
-    <InspectionCard
-      key={inspection.id}
-      vehicle={
-        vehicle
-          ? `${vehicle.marca} ${vehicle.modelo}`
-          : "Vehículo"
-      }
-      plate={vehicle ? vehicle.patente : "-"}
-      inspector={inspection.inspector}
-      fecha={inspection.fecha}
-      estado={inspection.estado}
-      onPress={() =>
-        router.push(`/inspections/${inspection.id}` as any)
-      }
-    />
-  );
-})}
-      </ScrollView>
+        <Text style={styles.subtitle}>
+          {isWorker
+            ? "Consulta tus checklists y resultados."
+            : "Consulta y revisa las inspecciones registradas."}
+        </Text>
 
-      
-    </View>
+        <AppInput
+          label="Buscar"
+          placeholder="Patente, nombre o estado..."
+          value={search}
+          onChangeText={setSearch}
+        />
+
+        {loading ? (
+          <View style={styles.emptyContainer}>
+            <ActivityIndicator
+              size="large"
+              color={Theme.colors.primary}
+            />
+
+            <Text style={styles.emptyDescription}>
+              Cargando inspecciones...
+            </Text>
+          </View>
+        ) : error ? (
+          <View style={styles.emptyContainer}>
+            <Ionicons
+              name="alert-circle-outline"
+              size={48}
+              color={Theme.colors.warning}
+            />
+
+            <Text style={styles.emptyTitle}>
+              Error de carga
+            </Text>
+
+            <Text style={styles.emptyDescription}>
+              {error}
+            </Text>
+          </View>
+        ) : (
+          <>
+            <Text style={styles.results}>
+              {filtered.length} inspección(es)
+              encontrada(s)
+            </Text>
+
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={styles.list}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {filtered.length === 0 ? (
+                <View style={styles.emptyContainer}>
+                  <Ionicons
+                    name="clipboard-outline"
+                    size={60}
+                    color={Theme.colors.primary}
+                  />
+
+                  <Text style={styles.emptyTitle}>
+                    {search.trim()
+                      ? "Sin resultados"
+                      : "No hay inspecciones"}
+                  </Text>
+
+                  <Text style={styles.emptyDescription}>
+                    {search.trim()
+                      ? "Prueba con otro término de búsqueda."
+                      : isWorker
+                        ? "Tus inspecciones aparecerán aquí después de realizar un check-in."
+                        : "Las inspecciones registradas aparecerán aquí."}
+                  </Text>
+                </View>
+              ) : (
+                filtered.map((inspection) => {
+                  const vehicle = vehicles.find(
+                    (v) =>
+                      String(v.id) ===
+                      String(inspection.vehicleId)
+                  );
+
+                  return (
+                    <InspectionCard
+                      key={inspection.id}
+                      vehicle={
+                        vehicle
+                          ? `${vehicle.marca} ${vehicle.modelo}`
+                          : "Vehículo no disponible"
+                      }
+                      plate={vehicle?.patente ?? "-"}
+                      inspector={
+                        inspection.inspectorNombre ||
+                        inspection.inspector ||
+                        "Pendiente de revisión"
+                      }
+                      fecha={inspection.fecha}
+                      estado={inspection.estado}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/inspections/[id]",
+                          params: {
+                            id: inspection.id,
+                          },
+                        })
+                      }
+                    />
+                  );
+                })
+              )}
+            </ScrollView>
+          </>
+        )}
+      </View>
+    </GradientBackground>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F5F7FA",
-    padding: 20,
+    backgroundColor: "transparent",
+    paddingHorizontal: Theme.spacing.lg,
   },
 
   title: {
     fontSize: 30,
-    fontWeight: "bold",
-    marginBottom: 20,
+    fontWeight: "700",
+    color: Theme.colors.text,
+    marginBottom: 10,
+  },
+
+  subtitle: {
+    fontSize: 16,
+    color: Theme.colors.textSecondary,
+    marginBottom: 24,
+    lineHeight: 23,
+  },
+
+  results: {
+    fontSize: 14,
+    color: Theme.colors.textSecondary,
+    marginTop: 12,
+    marginBottom: 16,
+  },
+
+  scroll: {
+    flex: 1,
   },
 
   list: {
-    paddingBottom: 140,
+    flexGrow: 1,
+    paddingBottom:
+      Theme.layout.bottomBarHeight + Theme.spacing.lg,
   },
 
-  
+  emptyContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+    marginTop: 30,
+  },
+
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: Theme.colors.text,
+    marginTop: 16,
+    textAlign: "center",
+  },
+
+  emptyDescription: {
+    fontSize: 15,
+    color: Theme.colors.textSecondary,
+    textAlign: "center",
+    marginTop: 10,
+    lineHeight: 22,
+  },
 });

@@ -1,19 +1,140 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import { User } from "../types/User";
 
-export async function login(
-  correo: string,
-  password: string,
-): Promise<User | null> {
-  if (correo === "admin@segea.cl" && password === "123456") {
-    return {
+const SESSION_KEY = "segea_user_session";
+
+let currentUser: User | null = null;
+
+interface TestAccount {
+  user: User;
+  password: string;
+}
+
+// Cuentas ficticias exclusivamente para desarrollo
+const testAccounts: TestAccount[] = [
+  {
+    user: {
       id: "1",
       nombre: "Administrador",
       apellido: "SEGEA",
-      correo,
+      correo: "admin@segea.cl",
       rol: "administrador",
       activo: true,
-    };
+    },
+    password: "123456",
+  },
+  {
+    user: {
+      id: "2",
+      nombre: "Trabajador",
+      apellido: "Prueba",
+      correo: "trabajador@segea.cl",
+      rol: "trabajador",
+      activo: true,
+    },
+    password: "123456",
+  },
+  {
+    user: {
+      id: "3",
+      nombre: "Inspector",
+      apellido: "Prueba",
+      correo: "inspector@segea.cl",
+      rol: "inspector",
+      activo: true,
+    },
+    password: "123456",
+  },
+  {
+    user: {
+      id: "4",
+      nombre: "Supervisor",
+      apellido: "Prueba",
+      correo: "supervisor@segea.cl",
+      rol: "supervisor",
+      activo: true,
+    },
+    password: "123456",
+  },
+];
+
+// Iniciar sesión
+export async function login(
+  correo: string,
+  password: string
+): Promise<User | null> {
+  const normalizedEmail = correo.trim().toLowerCase();
+
+  const account = testAccounts.find(
+    (account) =>
+      account.user.correo === normalizedEmail &&
+      account.password === password &&
+      account.user.activo
+  );
+
+  if (!account) {
+    return null;
   }
 
-  return null;
+  const user = { ...account.user };
+
+  await AsyncStorage.setItem(
+    SESSION_KEY,
+    JSON.stringify({ userId: user.id })
+  );
+
+  currentUser = user;
+
+  return currentUser;
+}
+
+// Recuperar sesión al iniciar la aplicación
+export async function loadSession(): Promise<User | null> {
+  currentUser = null;
+
+  const data = await AsyncStorage.getItem(SESSION_KEY);
+
+  if (!data) {
+    return null;
+  }
+
+  try {
+    const session = JSON.parse(data);
+
+    const account = testAccounts.find(
+      (account) =>
+        account.user.id === session?.userId &&
+        account.user.activo
+    );
+
+    if (!account) {
+      await AsyncStorage.removeItem(SESSION_KEY);
+      return null;
+    }
+
+    currentUser = { ...account.user };
+
+    return currentUser;
+  } catch {
+    await AsyncStorage.removeItem(SESSION_KEY);
+    return null;
+  }
+}
+
+// Obtener usuario de la sesión actual
+export function getCurrentUser(): User | null {
+  return currentUser;
+}
+
+// Comprobar si existe una sesión activa
+export function isAuthenticated(): boolean {
+  return currentUser !== null && currentUser.activo;
+}
+
+// Cerrar sesión
+export async function logout(): Promise<void> {
+  await AsyncStorage.removeItem(SESSION_KEY);
+
+  currentUser = null;
 }

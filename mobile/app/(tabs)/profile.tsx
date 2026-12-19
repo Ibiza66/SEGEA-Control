@@ -1,34 +1,54 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
+  Alert,
   View,
   Text,
   StyleSheet,
   ScrollView,
+  TouchableOpacity,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { router } from "expo-router";
 
-import { getProfile } from "../../src/utils/profileStorage";
+import GradientBackground from "../../src/components/layout/GradientBackground";
+import { Theme } from "../../src/theme/theme";
+
+import {
+  getCurrentUser,
+  logout,
+} from "../../src/services/auth.service";
+
+import { User, UserRole } from "../../src/types/User";
+
 import { getVehicles } from "../../src/services/vehicle.service";
 import { getTasks } from "../../src/services/task.service";
 import { getEquipments } from "../../src/services/equipment.service";
 import { getInspections } from "../../src/services/inspection.service";
 
+const roleNames: Record<UserRole, string> = {
+  trabajador: "Trabajador",
+  inspector: "Inspector",
+  supervisor: "Supervisor",
+  administrador: "Administrador",
+};
+
 export default function ProfileTab() {
-  const [profile, setProfile] = useState({
-    name: "",
-    email: "",
-    position: "",
-  });
+  const insets = useSafeAreaInsets();
+
+  const [user, setUser] = useState<User | null>(
+    getCurrentUser()
+  );
+
+  const [closingSession, setClosingSession] =
+    useState(false);
+
+  const logoutInProgress = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
-      async function load() {
-        const data = await getProfile();
-        setProfile(data);
-      }
-
-      load();
+      setUser(getCurrentUser());
     }, [])
   );
 
@@ -37,85 +57,270 @@ export default function ProfileTab() {
   const equipments = getEquipments();
   const inspections = getInspections();
 
+  const ownInspections = inspections.filter(
+    (inspection) =>
+      inspection.trabajadorId === user?.id
+  );
+
+  const isWorker = user?.rol === "trabajador";
+
+  async function cerrarSesion() {
+    if (logoutInProgress.current) return;
+
+    logoutInProgress.current = true;
+    setClosingSession(true);
+
+    try {
+      await logout();
+
+      setUser(null);
+
+      router.replace("/login");
+    } catch (error) {
+      console.error("Error al cerrar sesión:", error);
+
+      Alert.alert(
+        "Error",
+        "No se pudo cerrar sesión. Inténtalo nuevamente."
+      );
+    } finally {
+      logoutInProgress.current = false;
+      setClosingSession(false);
+    }
+  }
+
+  function confirmarCierreSesion() {
+    Alert.alert(
+      "Cerrar sesión",
+      "¿Estás seguro de que deseas cerrar sesión?",
+      [
+        {
+          text: "Cancelar",
+          style: "cancel",
+        },
+        {
+          text: "Cerrar sesión",
+          style: "destructive",
+          onPress: cerrarSesion,
+        },
+      ]
+    );
+  }
+
+  if (!user) {
+    return (
+      <GradientBackground>
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyText}>
+            No hay una sesión activa.
+          </Text>
+
+          <TouchableOpacity
+            style={styles.loginButton}
+            onPress={() => router.replace("/login")}
+          >
+            <Text style={styles.loginButtonText}>
+              Iniciar sesión
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </GradientBackground>
+    );
+  }
+
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-    >
-      <View style={styles.avatar}>
-        <Ionicons
-          name="person"
-          size={70}
-          color="#FFFFFF"
-        />
-      </View>
+    <GradientBackground>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: insets.top + 20,
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.screenTitle}>
+          Mi perfil
+        </Text>
 
-      <Text style={styles.name}>{profile.name}</Text>
+        <View style={styles.avatar}>
+          <Ionicons
+            name="person"
+            size={60}
+            color="#FFFFFF"
+          />
+        </View>
 
-      <Text style={styles.position}>
-        {profile.position || "Administrador"}
-      </Text>
+        <Text style={styles.name}>
+          {user.nombre} {user.apellido}
+        </Text>
 
-      <View style={styles.card}>
-        <InfoRow
-          icon="mail-outline"
-          text={profile.email}
-        />
+        <View style={styles.roleBadge}>
+          <Text style={styles.roleText}>
+            {roleNames[user.rol]}
+          </Text>
+        </View>
 
-        <InfoRow
-          icon="briefcase-outline"
-          text={profile.position || "Administrador"}
-        />
-      </View>
+        <View style={styles.card}>
+          <InfoRow
+            icon="mail-outline"
+            label="Correo electrónico"
+            text={user.correo}
+          />
 
-      <Text style={styles.section}>
-        Estadísticas
-      </Text>
+          <View style={styles.divider} />
 
-      <View style={styles.statsContainer}>
-        <StatCard
-          icon="car-sport"
-          title="Vehículos"
-          value={vehicles.length}
-        />
+          <InfoRow
+            icon="briefcase-outline"
+            label="Rol"
+            text={roleNames[user.rol]}
+          />
 
-        <StatCard
-          icon="clipboard"
-          title="Tareas"
-          value={tasks.length}
-        />
+          <View style={styles.divider} />
 
-        <StatCard
-          icon="construct"
-          title="Equipos"
-          value={equipments.length}
-        />
+          <InfoRow
+            icon="checkmark-circle-outline"
+            label="Estado de la cuenta"
+            text={user.activo ? "Activo" : "Inactivo"}
+          />
+        </View>
 
-        <StatCard
-          icon="search"
-          title="Inspecciones"
-          value={inspections.length}
-        />
-      </View>
-    </ScrollView>
+        <Text style={styles.section}>
+          {isWorker
+            ? "Mis estadísticas"
+            : "Estadísticas generales"}
+        </Text>
+
+        <View style={styles.statsContainer}>
+          {isWorker ? (
+            <>
+              <StatCard
+                icon="clipboard-outline"
+                title="Mis inspecciones"
+                value={ownInspections.length}
+              />
+
+              <StatCard
+                icon="time-outline"
+                title="Pendientes"
+                value={
+                  ownInspections.filter(
+                    (item) =>
+                      item.estado === "Pendiente"
+                  ).length
+                }
+              />
+
+              <StatCard
+                icon="checkmark-circle-outline"
+                title="Aprobadas"
+                value={
+                  ownInspections.filter(
+                    (item) =>
+                      item.estado === "Aprobada"
+                  ).length
+                }
+              />
+
+              <StatCard
+                icon="close-circle-outline"
+                title="Rechazadas"
+                value={
+                  ownInspections.filter(
+                    (item) =>
+                      item.estado === "Rechazada"
+                  ).length
+                }
+              />
+            </>
+          ) : (
+            <>
+              <StatCard
+                icon="car-sport"
+                title="Vehículos"
+                value={vehicles.length}
+              />
+
+              <StatCard
+                icon="clipboard"
+                title="Tareas"
+                value={tasks.length}
+              />
+
+              <StatCard
+                icon="construct"
+                title="Equipos"
+                value={equipments.length}
+              />
+
+              <StatCard
+                icon="search"
+                title="Inspecciones"
+                value={inspections.length}
+              />
+            </>
+          )}
+        </View>
+
+        <TouchableOpacity
+          style={[
+            styles.logoutButton,
+            closingSession && { opacity: 0.5 },
+          ]}
+          onPress={confirmarCierreSesion}
+          disabled={closingSession}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name="log-out-outline"
+            size={23}
+            color="#DC2626"
+          />
+
+          <Text style={styles.logoutText}>
+            {closingSession
+              ? "Cerrando sesión..."
+              : "Cerrar sesión"}
+          </Text>
+        </TouchableOpacity>
+
+        <Text style={styles.footer}>
+          SEGEA Control
+        </Text>
+      </ScrollView>
+    </GradientBackground>
   );
 }
 
 function InfoRow({
   icon,
+  label,
   text,
 }: {
-  icon: any;
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
   text: string;
 }) {
   return (
     <View style={styles.infoRow}>
-      <Ionicons
-        name={icon}
-        size={22}
-        color="#0A66C2"
-      />
-      <Text style={styles.infoText}>{text}</Text>
+      <View style={styles.infoIcon}>
+        <Ionicons
+          name={icon}
+          size={23}
+          color="#005A9C"
+        />
+      </View>
+
+      <View style={styles.infoContent}>
+        <Text style={styles.infoLabel}>
+          {label}
+        </Text>
+
+        <Text style={styles.infoText}>
+          {text}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -125,7 +330,7 @@ function StatCard({
   title,
   value,
 }: {
-  icon: any;
+  icon: keyof typeof Ionicons.glyphMap;
   title: string;
   value: number;
 }) {
@@ -133,8 +338,8 @@ function StatCard({
     <View style={styles.statCard}>
       <Ionicons
         name={icon}
-        size={30}
-        color="#0A66C2"
+        size={28}
+        color="#005A9C"
       />
 
       <Text style={styles.statNumber}>
@@ -151,36 +356,54 @@ function StatCard({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F5F7FA",
+    backgroundColor: "transparent",
   },
 
   content: {
-  paddingHorizontal: 20,
-  paddingBottom: 80,
-  paddingTop: 60,
-  alignItems: "center",
-},
+    paddingHorizontal: Theme.spacing.lg,
+    paddingBottom: 120,
+    alignItems: "center",
+  },
+
+  screenTitle: {
+    alignSelf: "flex-start",
+    fontSize: 30,
+    fontWeight: "700",
+    color: "#1E293B",
+    marginBottom: 24,
+  },
 
   avatar: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: "#0A66C2",
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: "#005A9C",
     justifyContent: "center",
     alignItems: "center",
-    marginTop: 30,
+    marginTop: 8,
   },
 
   name: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: "700",
-    marginTop: 20,
+    marginTop: 16,
     color: "#1E293B",
+    textAlign: "center",
   },
 
-  position: {
-    color: "#64748B",
-    marginBottom: 25,
+  roleBadge: {
+    backgroundColor: "#DCECF9",
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 20,
+    marginTop: 10,
+    marginBottom: 26,
+  },
+
+  roleText: {
+    color: "#005A9C",
+    fontSize: 14,
+    fontWeight: "600",
   },
 
   card: {
@@ -189,24 +412,50 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 18,
     marginBottom: 25,
-    elevation: 3,
+    elevation: 2,
   },
 
   infoRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginVertical: 10,
+    paddingVertical: 10,
+  },
+
+  infoIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#EAF3FA",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  infoContent: {
+    flex: 1,
+    marginLeft: 12,
+  },
+
+  infoLabel: {
+    fontSize: 12,
+    color: "#64748B",
+    marginBottom: 4,
   },
 
   infoText: {
-    marginLeft: 12,
-    fontSize: 16,
+    fontSize: 15,
+    fontWeight: "500",
     color: "#334155",
+  },
+
+  divider: {
+    height: 1,
+    backgroundColor: "#F1F5F9",
+    marginVertical: 4,
   },
 
   section: {
     alignSelf: "flex-start",
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: "700",
     marginBottom: 15,
     color: "#1E293B",
@@ -223,22 +472,76 @@ const styles = StyleSheet.create({
     width: "48%",
     backgroundColor: "#FFFFFF",
     borderRadius: 18,
-    padding: 20,
+    padding: 18,
     alignItems: "center",
     marginBottom: 15,
-    elevation: 3,
+    elevation: 2,
   },
 
   statNumber: {
     fontSize: 28,
     fontWeight: "700",
     marginTop: 10,
-    color: "#0A66C2",
+    color: "#005A9C",
   },
 
   statTitle: {
     marginTop: 6,
     color: "#64748B",
+    fontWeight: "600",
+    textAlign: "center",
+    fontSize: 13,
+  },
+
+  logoutButton: {
+    width: "100%",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: 14,
+    padding: 17,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    marginTop: 16,
+  },
+
+  logoutText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#DC2626",
+  },
+
+  footer: {
+    fontSize: 13,
+    color: "#94A3B8",
+    marginTop: 24,
+  },
+
+  emptyContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+
+  emptyText: {
+    color: "#64748B",
+    fontSize: 16,
+    marginBottom: 20,
+  },
+
+  loginButton: {
+    backgroundColor: "#005A9C",
+    borderRadius: 12,
+    paddingHorizontal: 24,
+    paddingVertical: 14,
+  },
+
+  loginButtonText: {
+    color: "#FFFFFF",
+    fontSize: 16,
     fontWeight: "600",
   },
 });

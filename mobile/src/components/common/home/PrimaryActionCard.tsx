@@ -1,22 +1,76 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { Theme } from "@/src/theme/theme";
 
-export default function PrimaryActionCard() {
+import { Theme } from "@/src/theme/theme";
+import { UserRole } from "@/src/types/User";
+
+interface PrimaryActionCardProps {
+  role?: UserRole;
+}
+
+export default function PrimaryActionCard({
+  role,
+}: PrimaryActionCardProps) {
+  if (!role) {
+    return null;
+  }
+
+  const isWorker = role === "trabajador";
+  const isInspector = role === "inspector";
+
+  const title = isWorker
+    ? "Realizar check-in"
+    : isInspector
+      ? "Revisar inspecciones"
+      : "Consultar inspecciones";
+
+  const description = isWorker
+    ? "Registra el checklist de un vehículo o equipo para su revisión."
+    : isInspector
+      ? "Revisa los checklists y determina su aprobación o rechazo."
+      : "Consulta el estado y el historial de las inspecciones.";
+
+  const iconName: keyof typeof Ionicons.glyphMap =
+    isWorker
+      ? "scan-circle"
+      : isInspector
+        ? "clipboard-outline"
+        : "document-text-outline";
+
+  async function handlePress() {
+    try {
+      await Haptics.selectionAsync();
+    } catch (error) {
+      console.warn(
+        "No se pudo activar la vibración:",
+        error
+      );
+    }
+
+    if (isWorker) {
+      router.push("/check-in");
+    } else {
+      router.push("/inspections");
+    }
+  }
+
   return (
     <Pressable
-  style={styles.container}
-  onPress={async () => {
-    await Haptics.selectionAsync();
-
-    router.push("/check-in");
-  }}
->
+      style={styles.container}
+      onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+    >
       <View style={styles.iconContainer}>
         <Ionicons
-          name="scan-circle"
+          name={iconName}
           size={34}
           color={Theme.colors.primary}
         />
@@ -24,11 +78,11 @@ export default function PrimaryActionCard() {
 
       <View style={styles.content}>
         <Text style={styles.title}>
-          Realizar check-in
+          {title}
         </Text>
 
         <Text style={styles.description}>
-          Autoriza la salida de un vehículo o equipo a terreno.
+          {description}
         </Text>
       </View>
 
@@ -48,10 +102,9 @@ const styles = StyleSheet.create({
     borderRadius: Theme.radius.lg,
 
     paddingVertical: Theme.spacing.md,
-paddingHorizontal: Theme.spacing.lg,
+    paddingHorizontal: Theme.spacing.lg,
 
     flexDirection: "row",
-
     alignItems: "center",
 
     marginBottom: Theme.spacing.lg,
@@ -61,12 +114,12 @@ paddingHorizontal: Theme.spacing.lg,
 
   iconContainer: {
     width: 56,
-height: 56,
-borderRadius: 28,
+    height: 56,
+    borderRadius: 28,
+
     backgroundColor: Theme.colors.primaryLight,
 
     justifyContent: "center",
-
     alignItems: "center",
 
     marginRight: Theme.spacing.md,
@@ -78,19 +131,14 @@ borderRadius: 28,
 
   title: {
     fontSize: Theme.typography.cardTitle,
-
     fontWeight: "700",
-
     color: Theme.colors.text,
-
     marginBottom: Theme.spacing.xs,
   },
 
   description: {
     fontSize: Theme.typography.bodySmall,
-
     color: Theme.colors.textSecondary,
-
     lineHeight: 20,
   },
 });

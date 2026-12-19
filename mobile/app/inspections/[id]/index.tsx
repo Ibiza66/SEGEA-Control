@@ -1,152 +1,244 @@
-import { router, useLocalSearchParams } from "expo-router";
-import { Alert, StyleSheet, Text, View ,ScrollView } from "react-native";
-
-import PrimaryButton from "../../../src/components/ui/PrimaryButton";
+import { Ionicons } from "@expo/vector-icons";
+import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
+import { Alert, StyleSheet, Text, View, ScrollView, Image, Pressable, TextInput, KeyboardAvoidingView, Platform } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import GradientBackground from "../../../src/components/layout/GradientBackground";
+import { Theme } from "../../../src/theme/theme";
 import { vehicles } from "../../../src/data/vehicles";
-import {
-  deleteInspection,
-  getInspectionById,
-} from "../../../src/services/inspection.service";
+import { Inspection } from "../../../src/types/Inspection";
+import { loadInspections, getInspectionById, updateInspection } from "../../../src/services/inspection.service";
+import { getCurrentUser } from "../../../src/services/auth.service";
 
+function formatDate(value?: string) {
+  if (!value) return "Sin registrar";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("es-CL");
+}
+
+function useReviewPermission(): boolean {
+  const user = getCurrentUser();
+
+  return (
+    user !== null &&
+    user.activo &&
+    (
+      user.rol === "inspector" ||
+      user.rol === "administrador"
+    )
+  );
+}
 export default function InspectionDetailScreen() {
-  const { id } = useLocalSearchParams();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
+  const [inspection, setInspection] = useState<Inspection | undefined>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [observaciones, setObservaciones] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [saving, setSaving] = useState(false);
+  const canReview = useReviewPermission();
 
-  const inspection = getInspectionById(id as string);
- const vehicle = vehicles.find(
-  (v) => v.id === inspection?.vehicleId
-);
-  if (!inspection) {
-    return (
-      <View style={styles.center}>
-        <Text>Inspección no encontrada.</Text>
-      </View>
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setLoading(true);
+    setError(false);
+    loadInspections().then(() => {
+      if (active) setInspection(getInspectionById(id));
+    }).catch(() => {
+      if (active) setError(true);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [id]));
+
+  const vehicle = vehicles.find(v => String(v.id) === String(inspection?.vehicleId));
+  const checklist = inspection?.checklist ?? [];
+  const allCompliant = checklist.length > 0 && checklist.every(item => item.cumple === true);
+  const pending = inspection?.estado === "Pendiente";
+  const statusColor = inspection?.estado === "Aprobada" ? Theme.colors.success : inspection?.estado === "Rechazada" ? Theme.colors.danger : Theme.colors.warning;
+
+ async function review(estado: "Aprobada" | "Rechazada") {
+  const user = getCurrentUser();
+
+  if (
+    !user ||
+    !user.activo ||
+    (user.rol !== "inspector" &&
+      user.rol !== "administrador")
+  ) {
+    Alert.alert(
+      "Acceso denegado",
+      "No tienes permisos para revisar inspecciones."
     );
+    return;
   }
 
-  const eliminarConfirmado = async () => {
-    await deleteInspection(inspection.id);
-    router.replace("/inspections" as any);
-  };
+  if (!canReview || !inspection || !pending || saving) return;
 
-  const eliminar = () => {
+  if (estado === "Aprobada" && !allCompliant) return;
+
+  if (estado === "Rechazada" && !motivo.trim()) {
     Alert.alert(
-      "Eliminar inspección",
-      "¿Estás seguro de eliminar esta inspección?",
-      [
-        {
-          text: "Cancelar",
-          style: "cancel",
-        },
-        {
-          text: "Eliminar",
-          style: "destructive",
-          onPress: eliminarConfirmado,
-        },
-      ]
+      "Motivo obligatorio",
+      "Indica el motivo del rechazo."
     );
-  };
+    return;
+  }
 
- return (
-  <GradientBackground>
-  <ScrollView
-    style={styles.container}
-    contentContainerStyle={styles.content}
-  >
-      <Text style={styles.title}>Detalle de Inspección</Text>
+  setSaving(true);
 
-      <View style={styles.card}>
-        <Text style={styles.label}>Inspector</Text>
-        <Text style={styles.value}>
-          {inspection.inspector}
-        </Text>
+  try {
+    const current = getInspectionById(inspection.id);
 
-        <Text style={styles.label}>Vehículo</Text>
+    if (!current || current.estado !== "Pendiente") {
+      Alert.alert(
+        "Inspección actualizada",
+        "Vuelve a consultar el registro."
+      );
+      return;
+    }
 
-<Text style={styles.value}>
-  {vehicle
-    ? `${vehicle.marca} ${vehicle.modelo}`
-    : "Vehículo no encontrado"}
-</Text>
+    if (
+      estado === "Aprobada" &&
+      (!current.checklist?.length ||
+        !current.checklist.every(item => item.cumple === true))
+    ) {
+      return;
+    }
 
-<Text style={styles.value}>
-  Patente: {vehicle?.patente}
-</Text>
+    const nombreInspector =
+      `${user.nombre} ${user.apellido}`.trim();
 
-        <Text style={styles.label}>Fecha</Text>
-        <Text style={styles.value}>
-          {inspection.fecha}
-        </Text>
+    const updated: Inspection = {
+      ...current,
+      estado,
+      inspectorId: user.id,
+      inspectorNombre: nombreInspector,
+      inspector: nombreInspector,
+      fechaRevision: new Date().toISOString(),
+      observacionesRevision: observaciones.trim(),
+      motivoRechazo:
+        estado === "Rechazada"
+          ? motivo.trim()
+          : undefined,
+    };
 
-        <Text style={styles.label}>Estado</Text>
-        <Text style={styles.value}>
-          {inspection.estado}
-        </Text>
+    await updateInspection(updated);
 
-        <Text style={styles.label}>Observaciones</Text>
-        <Text style={styles.value}>
-          {inspection.observaciones}
-        </Text>
-      </View>
+    setInspection(updated);
 
-      <PrimaryButton
-        title="Editar"
-        onPress={() =>
-          router.push({
-            pathname: "/inspections/edit" as any,
-            params: { id: inspection.id },
-          })
-        }
-      />
+    Alert.alert(
+      "Revisión guardada",
+      `Inspección ${estado.toLowerCase()}.`
+    );
+  } catch {
+    Alert.alert(
+      "Error",
+      "No se pudo guardar la revisión."
+    );
+  } finally {
+    setSaving(false);
+  }
+}
 
-      <View style={{ height: 12 }} />
+  return (
+    <GradientBackground>
+      <KeyboardAvoidingView style={[styles.container, { paddingTop: insets.top }]} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <Pressable style={styles.back} onPress={() => router.canGoBack() ? router.back() : router.replace("/inspections")}>
+            <Ionicons name="arrow-back" size={22} color={Theme.colors.primary} />
+            <Text style={styles.backText}>Volver</Text>
+          </Pressable>
+          <Text style={styles.title}>Detalle de inspección</Text>
+          {loading ? <Text style={styles.value}>Cargando inspección...</Text> : error ? <Text style={styles.value}>No se pudo cargar la inspección.</Text> : !inspection ? <Text style={styles.value}>Inspección no encontrada.</Text> : <>
+            <View style={styles.card}>
+              <View style={styles.row}>
+                <Ionicons name="car-sport" size={34} color={Theme.colors.primary} />
+                <View style={styles.flex}>
+                  <Text style={styles.vehicleTitle}>{vehicle ? `${vehicle.marca} ${vehicle.modelo}` : "Vehículo no encontrado"}</Text>
+                  <Text style={styles.value}>{vehicle?.patente ?? inspection.vehicleId}</Text>
+                </View>
+              </View>
+              <View style={[styles.badge, { backgroundColor: statusColor }]}><Text style={styles.badgeText}>{inspection.estado}</Text></View>
+              <Field label="Trabajador responsable" value={inspection.trabajadorNombre || "Sin identificar"} />
+              <Field label="Fecha de realización" value={formatDate(inspection.fecha)} />
+              <Field label="Inspector responsable" value={inspection.inspectorNombre || (pending ? "Pendiente de revisión" : "Sin identificar")} />
+              {!inspection.inspectorNombre && !!inspection.inspector && <Field label="Nombre registrado anteriormente (rol no confirmado)" value={inspection.inspector} />}
+              <Field label="Observaciones generales" value={inspection.observaciones || "Sin observaciones"} />
+              {(inspection.fotos ?? []).filter(Boolean).map((foto, index) => <Image key={index} source={{ uri: foto }} style={styles.photo} />)}
+            </View>
+            <Text style={styles.sectionTitle}>Resultados del checklist</Text>
+            <View style={styles.card}>
+              {!checklist.length && <Text style={styles.value}>Sin información del checklist.</Text>}
+              {checklist.map((item, index) => {
+                const color = item.cumple === true ? Theme.colors.success : item.cumple === false ? Theme.colors.danger : Theme.colors.textSecondary;
+                return <View key={`${item.item}-${index}`} style={styles.checkItem}>
+                  <View style={styles.row}>
+                    <Ionicons name={item.cumple === true ? "checkmark-circle" : item.cumple === false ? "close-circle" : "help-circle-outline"} size={26} color={color} />
+                    <View style={styles.flex}>
+                      <Text style={styles.checkTitle}>{item.item}</Text>
+                      <Text style={[styles.checkStatus, { color }]}>{item.cumple === true ? "Cumple" : item.cumple === false ? "No cumple" : "Sin información"}</Text>
+                    </View>
+                  </View>
+                  {typeof item.realizadoOriginal === "boolean" && <Text style={styles.value}>Registro anterior: {item.realizadoOriginal ? "Marcado" : "No marcado"}</Text>}
+                  {!!item.observacion && <Text style={styles.value}>Observación: {item.observacion}</Text>}
+                  {!!item.foto && <Image source={{ uri: item.foto }} style={styles.photo} />}
+                </View>;
+              })}
+            </View>
+            <Text style={styles.sectionTitle}>Revisión del inspector</Text>
+            <View style={styles.card}>
+              {!pending ? <>
+                <Field label="Resultado" value={inspection.estado} />
+                <Field label="Fecha de revisión" value={formatDate(inspection.fechaRevision)} />
+                <Field label="Observaciones de revisión" value={inspection.observacionesRevision || "Sin registrar"} />
+                {inspection.estado === "Rechazada" && <Field label="Motivo del rechazo" value={inspection.motivoRechazo || "Sin registrar"} />}
+              </> : !canReview ? <Text style={styles.value}>Pendiente de revisión por un inspector autorizado.</Text> : <>
+                <Text style={styles.label}>Observaciones de revisión</Text>
+                <TextInput style={styles.input} multiline value={observaciones} onChangeText={setObservaciones} placeholder="Ingresar observaciones..." />
+                <Text style={styles.label}>Motivo del rechazo (obligatorio para rechazar)</Text>
+                <TextInput style={styles.input} multiline value={motivo} onChangeText={setMotivo} placeholder="Indicar motivo..." />
+                {!allCompliant && <Text style={styles.value}>Aprobación bloqueada: existen resultados no conformes o sin información.</Text>}
+                <Pressable disabled={!allCompliant || saving} style={[styles.button, { backgroundColor: allCompliant && !saving ? Theme.colors.success : "#94A3B8" }]} onPress={() => review("Aprobada")}><Ionicons name="checkmark-circle-outline" size={22} color="white" /><Text style={styles.buttonText}>Aprobar inspección</Text></Pressable>
+                <Pressable disabled={saving} style={[styles.button, { backgroundColor: Theme.colors.danger }]} onPress={() => review("Rechazada")}><Ionicons name="close-circle-outline" size={22} color="white" /><Text style={styles.buttonText}>Rechazar inspección</Text></Pressable>
+              </>}
+              <Text style={styles.notice}>El estado de la inspección no autoriza por sí solo el uso del vehículo.</Text>
+            </View>
+          </>}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </GradientBackground>
+  );
+}
 
-      <PrimaryButton
-        title="Eliminar"
-        onPress={eliminar}
-      />
-       </ScrollView>
-  </GradientBackground>
-);
+function Field({ label, value }: { label: string; value: string }) {
+  return <View style={styles.field}><Text style={styles.label}>{label}</Text><Text style={styles.value}>{value}</Text></View>;
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F5F7FA",
-    padding: 20,
-  },
-
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-
-  title: {
-    fontSize: 28,
-    fontWeight: "bold",
-    marginBottom: 20,
-  },
-
-  card: {
-    backgroundColor: "white",
-    borderRadius: 12,
-    padding: 20,
-    marginBottom: 25,
-    elevation: 3,
-  },
-
-  label: {
-    fontWeight: "bold",
-    marginTop: 10,
-  },
-
-  value: {
-    color: "#555",
-    marginTop: 3,
-  },
-  content: {
-  paddingBottom: 40,
-},
+  container: { flex: 1, backgroundColor: "transparent" },
+  content: { paddingHorizontal: Theme.spacing.lg, paddingTop: Theme.spacing.md, paddingBottom: Theme.spacing.xxl },
+  back: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 },
+  backText: { color: Theme.colors.primary, fontWeight: "600", fontSize: 16 },
+  title: { fontSize: 28, fontWeight: "700", color: Theme.colors.text, marginBottom: 20 },
+  card: { backgroundColor: Theme.colors.surface, borderRadius: 18, padding: 20, marginBottom: 20, ...Theme.shadows.md },
+  row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  flex: { flex: 1, minWidth: 0 },
+  vehicleTitle: { fontSize: 20, fontWeight: "700", color: Theme.colors.text },
+  badge: { alignSelf: "flex-start", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, marginVertical: 12 },
+  badgeText: { color: "white", fontWeight: "600" },
+  field: { marginTop: 12 },
+  label: { fontSize: 14, fontWeight: "600", color: Theme.colors.textSecondary },
+  value: { fontSize: 16, color: Theme.colors.text, marginTop: 4, lineHeight: 23 },
+  sectionTitle: { fontSize: 20, fontWeight: "700", color: Theme.colors.text, marginBottom: 12 },
+  checkItem: { backgroundColor: "#F8FAFC", borderRadius: 12, padding: 14, marginBottom: 10 },
+  checkTitle: { fontSize: 17, fontWeight: "600", color: Theme.colors.text },
+  checkStatus: { fontSize: 14, fontWeight: "600", marginTop: 3 },
+  photo: { width: "100%", height: 180, borderRadius: 12, marginTop: 10, resizeMode: "contain" },
+  input: { borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 12, padding: 12, minHeight: 80, textAlignVertical: "top", marginVertical: 10, color: Theme.colors.text },
+  button: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 15, padding: 16, marginTop: 12 },
+  buttonText: { color: "white", fontSize: 16, fontWeight: "600" },
+  notice: { fontSize: 13, color: Theme.colors.textSecondary, marginTop: 16, lineHeight: 19 },
 });
