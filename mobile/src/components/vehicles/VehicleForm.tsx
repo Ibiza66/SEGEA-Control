@@ -1,6 +1,6 @@
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Alert,
   Image,
@@ -17,7 +17,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 
-import { addVehicle, updateVehicle } from "../../services/vehicle.service";
+import { addVehicle, updateVehicle, getVehicleById, getMaintenanceInfo } from "../../services/vehicle.service";
+import { getCurrentUser } from "../../services/auth.service";
+import { syncVehicleMaintenanceTask } from "../../services/task.service";
 import { Vehicle, VehicleStatus } from "../../types/Vehicle";
 
 import AppInput from "../ui/AppInput";
@@ -69,7 +71,28 @@ export default function VehicleForm({
 
   const [foto, setFoto] = useState(vehicle?.foto ?? "");
 
+  const [ultimaKm, setUltimaKm] = useState(vehicle?.kilometrajeUltimaMantencion?.toString() ?? "");
+  const [intervaloKm, setIntervaloKm] = useState(vehicle?.intervaloMantencionKm?.toString() ?? "");
+  const [proximaKm, setProximaKm] = useState(vehicle?.kilometrajeProximaMantencion?.toString() ?? "");
+  const [alertaKm, setAlertaKm] = useState(vehicle?.umbralAlertaMantencionKm?.toString() ?? "");
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  const parseKm = (value: string): number | undefined => value.trim() === "" ? undefined : /^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value)) ? Number(value) : NaN;
+  const actual = mode === "edit" && vehicle ? getVehicleById(vehicle.id) : undefined;
+  const preview = getMaintenanceInfo({ ...vehicle, kilometraje: actual?.kilometraje ?? Number(kilometraje), kilometrajeProximaMantencion: parseKm(proximaKm), umbralAlertaMantencionKm: parseKm(alertaKm) } as Vehicle);
+
   const guardarVehiculo = async () => {
+    if (busy.current) return;
+    const user = getCurrentUser();
+    if (!user?.activo || user.rol !== "administrador") {
+      Alert.alert("Acceso restringido", "Solo el administrador puede guardar vehículos.");
+      return;
+    }
+    const vigente = mode === "edit" && vehicle ? getVehicleById(vehicle.id) : undefined;
+    if (mode === "edit" && !vigente) {
+      Alert.alert("Error", "Vehículo no encontrado.");
+      return;
+    }
     if (
       !patente ||
       !marca.trim() ||
@@ -94,7 +117,7 @@ export default function VehicleForm({
     }
 
     const anioNumero = Number(anio);
-    const kilometrajeNumero = Number(kilometraje);
+    const kilometrajeNumero = vigente?.kilometraje ?? Number(kilometraje);
 
     if (
       !/^\d{4}$/.test(anio) ||
@@ -109,7 +132,7 @@ export default function VehicleForm({
     }
 
     if (
-      !/^\d+$/.test(kilometraje) ||
+      (mode === "create" && !/^\d+$/.test(kilometraje)) ||
       !Number.isSafeInteger(kilometrajeNumero) ||
       kilometrajeNumero < 0
     ) {
@@ -120,6 +143,22 @@ export default function VehicleForm({
       return;
     }
 
+    const ultima = parseKm(ultimaKm);
+    const intervalo = parseKm(intervaloKm);
+    const proxima = parseKm(proximaKm);
+    const alerta = parseKm(alertaKm);
+    if ([ultima, intervalo, proxima, alerta].some(v => v !== undefined && !Number.isSafeInteger(v)) ||
+        (ultima !== undefined && ultima > kilometrajeNumero) ||
+        (intervalo !== undefined && intervalo <= 0) ||
+        (proxima !== undefined && (proxima <= 0 || (ultima !== undefined && proxima <= ultima))) ||
+        (alerta !== undefined && intervalo !== undefined && alerta > intervalo)) {
+      Alert.alert("Mantención inválida", "Revise los kilometrajes, el intervalo y el umbral de alerta. La última mantención no puede superar el kilometraje actual.");
+      return;
+    }
+    if ((proxima === undefined) !== (alerta === undefined)) {
+      Alert.alert("Configuración incompleta", "Ingrese tanto la próxima mantención como el umbral de alerta, o deje ambos vacíos.");
+      return;
+    }
     const nuevoVehiculo: Vehicle = {
       id: vehicle?.id ?? `VH-${Date.now()}`,
       nfcId: vehicle?.nfcId ?? "",
@@ -129,6 +168,10 @@ export default function VehicleForm({
       anio: anioNumero,
       color: color.trim(),
       kilometraje: kilometrajeNumero,
+      kilometrajeUltimaMantencion: ultima,
+      intervaloMantencionKm: intervalo,
+      kilometrajeProximaMantencion: proxima,
+      umbralAlertaMantencionKm: alerta,
       estado,
       revisionTecnica,
       mantencion,
@@ -136,11 +179,29 @@ export default function VehicleForm({
       foto,
     };
 
+    busy.current = true;
+    setSaving(true);
     try {
       if (mode === "create") {
         await addVehicle(nuevoVehiculo);
       } else {
         await updateVehicle(nuevoVehiculo);
+      }
+
+      try {
+        const savedVehicle = getVehicleById(nuevoVehiculo.id);
+        if (!savedVehicle) {
+          throw new Error("Vehículo guardado no encontrado.");
+        }
+        await syncVehicleMaintenanceTask(savedVehicle);
+      } catch (error) {
+        console.error("Error al sincronizar tarea preventiva:", error);
+        Alert.alert(
+          "Vehículo guardado",
+          "Los cambios se guardaron, pero no fue posible sincronizar la tarea preventiva. Vuelve a editar y guardar el vehículo para reintentar.",
+          [{ text: "OK", onPress: () => router.replace("/vehicles") }]
+        );
+        return;
       }
 
       Alert.alert(
@@ -162,6 +223,9 @@ export default function VehicleForm({
         "Error",
         "No fue posible guardar el vehículo."
       );
+    } finally {
+      busy.current = false;
+      setSaving(false);
     }
   };
 
@@ -273,13 +337,15 @@ export default function VehicleForm({
             onChangeText={setColor}
           />
 
-          <AppInput
-            label="Kilometraje"
-            placeholder="125000"
-            keyboardType="numeric"
-            value={kilometraje}
-            onChangeText={setKilometraje}
-          />
+          {mode === "create" ? (
+            <AppInput label="Kilometraje inicial" placeholder="125000" keyboardType="number-pad" value={kilometraje} onChangeText={setKilometraje} />
+          ) : (
+            <View style={styles.maintenanceCard}>
+              <Text style={styles.label}>Último kilometraje registrado</Text>
+              <Text style={styles.dateText}>{actual?.kilometraje.toLocaleString("es-CL") ?? kilometraje} km</Text>
+              <Text style={styles.hint}>Se actualiza mediante el checklist del trabajador.</Text>
+            </View>
+          )}
 
           <AppSelect
             label="Estado"
@@ -383,6 +449,17 @@ export default function VehicleForm({
             />
           )}
 
+          <View style={styles.maintenanceCard}>
+            <Text style={styles.sectionTitle}>Mantención preventiva</Text>
+            <Text style={styles.hint}>Ingrese los valores según el plan de mantención del vehículo. Los campos son opcionales.</Text>
+            <AppInput label="Kilometraje de última mantención" placeholder="40000" keyboardType="number-pad" value={ultimaKm} onChangeText={setUltimaKm} />
+            <AppInput label="Intervalo de mantención (km)" placeholder="10000" keyboardType="number-pad" value={intervaloKm} onChangeText={setIntervaloKm} />
+            <AppInput label="Kilometraje de próxima mantención" placeholder="50000" keyboardType="number-pad" value={proximaKm} onChangeText={setProximaKm} />
+            <AppInput label="Anticipación de alerta (km)" placeholder="500" keyboardType="number-pad" value={alertaKm} onChangeText={setAlertaKm} />
+            <Text style={styles.label}>{preview.estado === "Al dia" ? "Al día" : preview.estado}</Text>
+            <Text style={styles.hint}>{preview.mensaje}</Text>
+          </View>
+
           <Text style={styles.label}>
             Foto del vehículo
           </Text>
@@ -421,7 +498,7 @@ export default function VehicleForm({
           <View style={styles.buttonContainer}>
             <PrimaryButton
               title={
-                mode === "create"
+                saving ? "Guardando..." : mode === "create"
                   ? "Guardar Vehículo"
                   : "Guardar Cambios"
               }
@@ -435,6 +512,9 @@ export default function VehicleForm({
 }
 
 const styles = StyleSheet.create({
+  maintenanceCard: { backgroundColor: Theme.colors.surface, borderRadius: Theme.radius.lg, padding: Theme.spacing.md, marginBottom: Theme.spacing.lg },
+  sectionTitle: { fontSize: Theme.typography.cardTitle, fontWeight: "700", color: Theme.colors.text, marginBottom: Theme.spacing.sm },
+  hint: { color: Theme.colors.textSecondary, fontSize: 14, marginBottom: Theme.spacing.md },
   keyboardContainer: {
     flex: 1,
   },

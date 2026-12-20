@@ -1,9 +1,91 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { tasks } from "../data/tasks";
-import { Task } from "../types/Task";
+import { Task, TaskPriority, TaskHistory, TaskAction } from "../types/Task";
+import { Vehicle } from "../types/Vehicle";
+import { getMaintenanceInfo, loadVehicles, getVehicleById } from "./vehicle.service";
+import { loadMaintenances, getMaintenanceById } from "./maintenance.service";
+import { maintenanceDocumentExists } from "./maintenanceDocument.service";
+import { loadMembers, getMemberById } from "./member.service";
+import { getCurrentUser } from "./auth.service";
 
 const STORAGE_KEY = "tasks";
+
+
+function requireAdministrator() {
+  const user = getCurrentUser();
+
+  if (!user?.activo || user.rol !== "administrador") {
+    throw new Error(
+      "Solo un administrador activo puede gestionar esta tarea."
+    );
+  }
+
+  return user;
+}
+
+function createHistory(
+  accion: TaskAction,
+  descripcion: string,
+  usuarioId?: string,
+  usuarioNombre?: string,
+  valorAnterior?: string,
+  valorNuevo?: string
+): TaskHistory {
+  return {
+    id: `HIST-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    accion,
+    descripcion,
+    fecha: new Date().toISOString(),
+    usuarioId,
+    usuarioNombre: usuarioNombre ?? "Sistema",
+    valorAnterior,
+    valorNuevo,
+  };
+}
+
+function isMaintenanceTask(task: Task) {
+  return (
+    task.categoria === "mantencion_preventiva" ||
+    task.categoria === "mantencion_correctiva"
+  );
+}
+
+
+async function persistTask(
+  index: number,
+  updatedTask: Task
+): Promise<Task> {
+  const previousTask = tasks[index];
+
+  tasks[index] = updatedTask;
+
+  try {
+    await saveTasks();
+    return updatedTask;
+  } catch (error) {
+    tasks[index] = previousTask;
+    throw error;
+  }
+}
+
+
+
+// Evita operaciones simultáneas sobre el almacenamiento.
+let operationQueue: Promise<void> = Promise.resolve();
+
+function runExclusive<T>(
+  operation: () => Promise<T>
+): Promise<T> {
+  const result = operationQueue.then(operation);
+
+  operationQueue = result.then(
+    () => undefined,
+    () => undefined
+  );
+
+  return result;
+}
 
 async function saveTasks() {
   await AsyncStorage.setItem(
@@ -12,24 +94,33 @@ async function saveTasks() {
   );
 }
 
-export async function loadTasks() {
+async function restoreTasks() {
   const data = await AsyncStorage.getItem(STORAGE_KEY);
 
-  if (data) {
+  if (data !== null) {
     const saved: Task[] = JSON.parse(data);
 
-    tasks.length = 0;
+    if (!Array.isArray(saved)) {
+      throw new Error("Almacenamiento de tareas inválido.");
+    }
 
-    tasks.push(
-      ...saved.map(task => ({
-        ...task,
-        fechaCreacion: new Date(task.fechaCreacion),
-        fechaLimite: new Date(task.fechaLimite),
-      }))
-    );
+    const restored = saved.map(task => ({
+      ...task,
+      origen: task.origen ?? "manual",
+      categoria: task.categoria ?? "general",
+      fechaCreacion: new Date(task.fechaCreacion),
+      fechaLimite: new Date(task.fechaLimite),
+    } as Task));
+
+    tasks.length = 0;
+    tasks.push(...restored);
   } else {
     await saveTasks();
   }
+}
+
+export async function loadTasks() {
+  return runExclusive(restoreTasks);
 }
 
 export function getTasks() {
@@ -40,32 +131,676 @@ export function getTaskById(id: string) {
   return tasks.find(task => task.id === id);
 }
 
-export async function addTask(task: Task) {
-  tasks.push(task);
-
-  await saveTasks();
+export function getTasksByVehicleId(vehicleId: string) {
+  return tasks.filter(
+    task => String(task.vehicleId) === String(vehicleId)
+  );
 }
+
+export async function addTask(task: Task) {
+  return runExclusive(async () => {
+    await restoreTasks();
+
+    if (getTaskById(task.id)) {
+      throw new Error("Ya existe una tarea con este ID.");
+    }
+
+    const newTask: Task = {
+      ...task,
+      origen: task.origen ?? "manual",
+      categoria: task.categoria ?? "general",
+    };
+
+    tasks.push(newTask);
+
+    try {
+      await saveTasks();
+    } catch (error) {
+      tasks.pop();
+      throw error;
+    }
+  });
+}
+
 
 export async function updateTask(task: Task) {
-  const index = tasks.findIndex(
-    t => t.id === task.id
-  );
+  return runExclusive(async () => {
+    await restoreTasks();
 
-  if (index !== -1) {
-    tasks[index] = task;
+    const index = tasks.findIndex(t => t.id === task.id);
 
-    await saveTasks();
-  }
+    if (index === -1) {
+      throw new Error("Tarea no encontrada.");
+    }
+
+    const previousTask = tasks[index];
+
+    if (previousTask.origen === "automatica") {
+      throw new Error(
+        "Utiliza las funciones específicas para gestionar tareas automáticas."
+      );
+    }
+
+    if (
+      isMaintenanceTask(previousTask) ||
+      isMaintenanceTask(task)
+    ) {
+      if (
+        previousTask.estado === "completada" ||
+        task.estado === "completada"
+      ) {
+        throw new Error(
+          "La mantención debe cerrarse mediante su registro correspondiente."
+        );
+      }
+    }
+
+    tasks[index] = {
+      ...previousTask,
+      ...task,
+      fechaActualizacion: new Date().toISOString(),
+    };
+
+    try {
+      await saveTasks();
+    } catch (error) {
+      tasks[index] = previousTask;
+      throw error;
+    }
+  });
 }
 
-export async function deleteTask(id: string) {
-  const index = tasks.findIndex(
-    t => t.id === id
-  );
 
-  if (index !== -1) {
+export async function deleteTask(id: string) {
+  return runExclusive(async () => {
+    await restoreTasks();
+
+    const index = tasks.findIndex(t => t.id === id);
+
+    if (index === -1) return;
+
+    const removedTask = tasks[index];
+    if (removedTask.origen === "automatica") {
+  throw new Error(
+    "No se pueden eliminar tareas automáticas."
+  );
+}
+
     tasks.splice(index, 1);
 
-    await saveTasks();
+    try {
+      await saveTasks();
+    } catch (error) {
+      tasks.splice(index, 0, removedTask);
+      throw error;
+    }
+  });
+}
+
+// ==========================================
+// TAREAS AUTOMÁTICAS DE MANTENCIÓN
+// ==========================================
+
+export async function syncVehicleMaintenanceTask(
+  vehicle: Vehicle
+): Promise<Task | null> {
+  return runExclusive(async () => {
+    await restoreTasks();
+
+    const maintenance = getMaintenanceInfo(vehicle);
+
+    const target = vehicle.kilometrajeProximaMantencion;
+
+    if (
+      typeof target !== "number" ||
+      !Number.isSafeInteger(target) ||
+      target <= 0
+    ) {
+      return null;
+    }
+
+    const automaticKey =
+      `mantencion-preventiva-${vehicle.id}-${target}`;
+
+    const openTasks = tasks.filter(task =>
+      task.origen === "automatica" &&
+      task.categoria === "mantencion_preventiva" &&
+      String(task.vehicleId) === String(vehicle.id) &&
+      task.estado !== "completada"
+    );
+
+    // Solo consolidar automáticamente duplicados sin gestión ni evidencias.
+    const isManaged = (task: Task) =>
+      task.estado !== "pendiente" || !!task.responsableId ||
+      !!task.fechaAsignacion || !!task.fechaInicio ||
+      !!task.observacionesSeguimiento || !!task.observacionesCierre ||
+      !!task.mantencionId || !!task.certificadoMantencion ||
+      !!task.facturaMantencion || !!task.evidencias?.length ||
+      (task.historial ?? []).some(event =>
+        event.accion !== "creacion" && event.accion !== "actualizacion_automatica"
+      );
+    const managed = openTasks.filter(isManaged);
+    if (managed.length > 1) {
+      throw new Error("Existen varias tareas de mantención con gestión. Requieren revisión antes de consolidarlas.");
+    }
+    const existingTask = managed[0] ?? openTasks.find(task =>
+      task.claveAutomatica === automaticKey
+    ) ?? openTasks[0];
+    const existingIndex = existingTask ? tasks.indexOf(existingTask) : -1;
+    const duplicates = openTasks.filter(task => task !== existingTask);
+
+    if (!existingTask) {
+      const completed = tasks.find(task =>
+        task.claveAutomatica === automaticKey && task.estado === "completada"
+      );
+      if (completed) return completed;
+    }
+
+    const requiresTask =
+      maintenance.estado === "Por vencer" ||
+      maintenance.estado === "Requerida" ||
+      maintenance.estado === "Vencida";
+
+    if (!requiresTask && !existingTask) {
+      return null;
+    }
+
+    if (maintenance.estado === "Sin configurar") {
+      return existingTask ?? null;
+    }
+
+    const priority: TaskPriority =
+      maintenance.estado === "Vencida" ||
+      maintenance.estado === "Requerida"
+        ? "alta"
+        : maintenance.estado === "Por vencer"
+          ? "media"
+          : "baja";
+
+    const now = new Date();
+
+    const description = [
+      `Vehículo: ${vehicle.marca} ${vehicle.modelo}`,
+      `Patente: ${vehicle.patente}`,
+      `Kilometraje actual: ${vehicle.kilometraje.toLocaleString("es-CL")} km`,
+      `Próxima mantención: ${target.toLocaleString("es-CL")} km`,
+      maintenance.mensaje,
+      "Coordinar y registrar la mantención preventiva.",
+    ].join("\n");
+
+    // Mantener el ID original y actualizar el objetivo del ciclo abierto.
+    if (existingTask) {
+      const history = [...(existingTask.historial ?? [])];
+      if (existingTask.kilometrajeObjetivo !== target) {
+        history.push(createHistory(
+          "actualizacion_automatica",
+          "Kilometraje objetivo actualizado por cambio del plan de mantención.",
+          undefined, "Sistema", String(existingTask.kilometrajeObjetivo ?? "Sin registrar"), String(target)
+        ));
+      }
+      for (const duplicate of duplicates) {
+        history.push(...(duplicate.historial ?? []));
+        history.push(createHistory(
+          "actualizacion_automatica",
+          `Tarea automática sin gestión consolidada: ${duplicate.id}. Objetivo anterior: ${duplicate.kilometrajeObjetivo ?? "Sin registrar"} km.`
+        ));
+      }
+      const updatedTask: Task = {
+        ...existingTask,
+        claveAutomatica: automaticKey,
+        descripcion: description,
+        prioridad: priority,
+        kilometrajeActual: vehicle.kilometraje,
+        kilometrajeObjetivo: target,
+        kilometrosRestantes: Math.max(0, target - vehicle.kilometraje),
+        fechaActualizacion: now.toISOString(),
+        historial: history,
+      };
+      const previousTasks = [...tasks];
+      // Respaldo persistente antes de retirar duplicados de la lista activa.
+      if (duplicates.length) {
+        const backupKey = "tasks_maintenance_duplicates_backup_v1";
+        const raw = await AsyncStorage.getItem(backupKey);
+        const backup = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(backup)) throw new Error("Respaldo de tareas inválido.");
+        await AsyncStorage.setItem(backupKey, JSON.stringify([
+          ...backup, { fecha: now.toISOString(), tareaConservada: existingTask.id, duplicados: duplicates }
+        ]));
+      }
+      tasks[existingIndex] = updatedTask;
+      for (let i = tasks.length - 1; i >= 0; i--) {
+        if (duplicates.includes(tasks[i])) tasks.splice(i, 1);
+      }
+      try {
+        await saveTasks();
+        return updatedTask;
+      } catch (error) {
+        tasks.splice(0, tasks.length, ...previousTasks);
+        throw error;
+      }
+    }
+
+    // Crear una nueva tarea automática.
+    const newTask: Task = {
+      id: tasks.some(task => task.id === `AUTO-${automaticKey}`)
+        ? `AUTO-${automaticKey}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+        : `AUTO-${automaticKey}`,
+
+      titulo: `Mantención preventiva - ${vehicle.patente}`,
+
+      descripcion: description,
+
+      asignadoA: "Por asignar",
+
+      fechaCreacion: now,
+
+      // Fecha provisional para mantener compatibilidad.
+      fechaLimite: now,
+
+      prioridad: priority,
+
+      estado: "pendiente",
+
+      origen: "automatica",
+
+      categoria: "mantencion_preventiva",
+
+      claveAutomatica: automaticKey,
+
+      vehicleId: vehicle.id,
+
+      proyectoId: vehicle.proyectoId,
+
+      kilometrajeActual: vehicle.kilometraje,
+
+      kilometrajeObjetivo: target,
+
+      kilometrosRestantes: Math.max(
+        0,
+        target - vehicle.kilometraje
+      ),
+
+      fechaActualizacion: now.toISOString(),
+    };
+
+    tasks.push(newTask);
+
+    try {
+      await saveTasks();
+      return newTask;
+    } catch (error) {
+      tasks.pop();
+      throw error;
+    }
+  });
+}
+
+export async function syncAllMaintenanceTasks(
+  vehicles: Vehicle[]
+) {
+  const results: Task[] = [];
+
+  for (const vehicle of vehicles) {
+    const task = await syncVehicleMaintenanceTask(vehicle);
+
+    if (task) {
+      results.push(task);
+    }
   }
+
+  return results;
+}
+
+// ==========================================
+// GESTIÓN DE RESPONSABLES Y SEGUIMIENTO
+// ==========================================
+
+export async function assignTask(
+  taskId: string,
+  memberId: string
+): Promise<Task> {
+  return runExclusive(async () => {
+    requireAdministrator();
+
+    await restoreTasks();
+    await loadMembers();
+
+    const user = requireAdministrator();
+
+    const index = tasks.findIndex(
+      task => task.id === taskId
+    );
+
+    if (index === -1) {
+      throw new Error("Tarea no encontrada.");
+    }
+
+    const task = tasks[index];
+
+    if (task.estado === "completada") {
+      throw new Error(
+        "No se puede reasignar una tarea completada."
+      );
+    }
+
+    const member = getMemberById(memberId);
+
+    if (!member) {
+      throw new Error("Responsable no encontrado.");
+    }
+
+    if (task.responsableId === member.id) {
+      return task;
+    }
+
+    const now = new Date().toISOString();
+
+    const userName =
+      `${user.nombre} ${user.apellido}`.trim();
+
+    const previousName =
+      task.responsableNombre ||
+      task.asignadoA ||
+      "Por asignar";
+
+    const action: TaskAction =
+      task.responsableId
+        ? "reasignacion"
+        : "asignacion";
+
+    const history = createHistory(
+      action,
+      `Responsable asignado: ${member.nombre}.`,
+      user.id,
+      userName,
+      previousName,
+      member.nombre
+    );
+
+    const updatedTask: Task = {
+      ...task,
+
+      asignadoA: member.nombre,
+
+      responsableId: member.id,
+      responsableNombre: member.nombre,
+      responsableCargo: member.cargo,
+
+      fechaAsignacion: now,
+      asignadoPorId: user.id,
+      asignadoPorNombre: userName,
+
+      fechaActualizacion: now,
+
+      historial: [
+        ...(task.historial ?? []),
+        history,
+      ],
+    };
+
+    return persistTask(index, updatedTask);
+  });
+}
+
+// ==========================================
+// CAMBIO DE ESTADO
+// ==========================================
+
+export async function changeTaskStatus(
+  taskId: string,
+  newStatus: Task["estado"]
+): Promise<Task> {
+  return runExclusive(async () => {
+    requireAdministrator();
+
+    await restoreTasks();
+
+    const user = requireAdministrator();
+
+    const index = tasks.findIndex(
+      task => task.id === taskId
+    );
+
+    if (index === -1) {
+      throw new Error("Tarea no encontrada.");
+    }
+
+    const task = tasks[index];
+
+    if (task.estado === newStatus) {
+      return task;
+    }
+
+    if (task.estado === "completada") {
+      throw new Error(
+        "Una tarea completada no puede modificarse."
+      );
+    }
+
+    if (
+      newStatus !== "pendiente" &&
+      newStatus !== "en_proceso" &&
+      newStatus !== "completada"
+    ) {
+      throw new Error("Estado de tarea inválido.");
+    }
+
+    if (
+      newStatus === "en_proceso" &&
+      !task.responsableId
+    ) {
+      throw new Error(
+        "Debes asignar un responsable antes de iniciar la tarea."
+      );
+    }
+
+    if (
+      newStatus === "completada" &&
+      isMaintenanceTask(task)
+    ) {
+      throw new Error(
+        "Debes registrar la mantención realizada antes de completar esta tarea."
+      );
+    }
+
+    if (
+      newStatus === "completada" &&
+      task.estado !== "en_proceso"
+    ) {
+      throw new Error(
+        "La tarea debe estar en proceso antes de completarse."
+      );
+    }
+
+    const now = new Date().toISOString();
+
+    const userName =
+      `${user.nombre} ${user.apellido}`.trim();
+
+    const history = createHistory(
+      "cambio_estado",
+      `Estado actualizado de ${task.estado} a ${newStatus}.`,
+      user.id,
+      userName,
+      task.estado,
+      newStatus
+    );
+
+    const updatedTask: Task = {
+      ...task,
+
+      estado: newStatus,
+
+      fechaActualizacion: now,
+
+      fechaInicio:
+        newStatus === "en_proceso"
+          ? task.fechaInicio ?? now
+          : task.fechaInicio,
+
+      fechaCompletada:
+        newStatus === "completada"
+          ? now
+          : task.fechaCompletada,
+
+      completadoPorId:
+        newStatus === "completada"
+          ? user.id
+          : task.completadoPorId,
+
+      completadoPorNombre:
+        newStatus === "completada"
+          ? userName
+          : task.completadoPorNombre,
+
+      historial: [
+        ...(task.historial ?? []),
+        history,
+      ],
+    };
+
+    return persistTask(index, updatedTask);
+  });
+}
+
+// ==========================================
+// OBSERVACIONES DE SEGUIMIENTO
+// ==========================================
+
+export async function addTaskObservation(
+  taskId: string,
+  observation: string
+): Promise<Task> {
+  return runExclusive(async () => {
+    requireAdministrator();
+
+    await restoreTasks();
+
+    const user = requireAdministrator();
+
+    const index = tasks.findIndex(
+      task => task.id === taskId
+    );
+
+    if (index === -1) {
+      throw new Error("Tarea no encontrada.");
+    }
+
+    const task = tasks[index];
+
+    if (task.estado === "completada") {
+      throw new Error(
+        "No se puede modificar una tarea completada."
+      );
+    }
+
+    const text = observation.trim();
+
+    if (!text) {
+      throw new Error(
+        "Debes ingresar una observación."
+      );
+    }
+
+    const now = new Date().toISOString();
+
+    const userName =
+      `${user.nombre} ${user.apellido}`.trim();
+
+    const history = createHistory(
+      "observacion",
+      text,
+      user.id,
+      userName
+    );
+
+    const updatedTask: Task = {
+      ...task,
+
+      observacionesSeguimiento: text,
+
+      fechaActualizacion: now,
+
+      historial: [
+        ...(task.historial ?? []),
+        history,
+      ],
+    };
+
+    return persistTask(index, updatedTask);
+  });
+}
+
+
+// Cierre de una tarea mediante una mantención persistida.
+export async function completeMaintenanceTask(
+  taskId: string,
+  maintenanceId: string
+): Promise<Task> {
+  return runExclusive(async () => {
+    requireAdministrator();
+    await restoreTasks();
+    await loadMaintenances();
+    await loadVehicles();
+    const user = requireAdministrator();
+
+    const index = tasks.findIndex(task => task.id === taskId);
+    if (index === -1) throw new Error("Tarea no encontrada.");
+    const task = tasks[index];
+    if (!isMaintenanceTask(task)) {
+      throw new Error("La tarea no corresponde a una mantención.");
+    }
+
+    const maintenance = getMaintenanceById(maintenanceId);
+    if (!maintenance || maintenance.taskId !== task.id ||
+        !task.vehicleId || maintenance.vehicleId !== task.vehicleId) {
+      throw new Error("No existe una mantención registrada para esta tarea y vehículo.");
+    }
+    const expectedType = task.categoria === "mantencion_preventiva"
+      ? "preventiva" : "correctiva";
+    if (maintenance.tipo !== expectedType) {
+      throw new Error("El tipo de mantención no coincide con la tarea.");
+    }
+    if (task.estado === "completada") {
+      if (task.mantencionId === maintenanceId) return task;
+      throw new Error("La tarea ya fue completada con otro registro.");
+    }
+    if (task.estado !== "en_proceso" || !task.responsableId) {
+      throw new Error("La tarea debe estar en proceso y tener un responsable.");
+    }
+    if (maintenance.responsableId !== task.responsableId) {
+      throw new Error("El responsable de la tarea cambió durante el registro.");
+    }
+    if (maintenance.documentos.some(doc => !maintenanceDocumentExists(doc))) {
+      throw new Error("Faltan documentos de la mantención en el almacenamiento local.");
+    }
+    const vehicle = getVehicleById(task.vehicleId);
+    if (!vehicle) throw new Error("Vehículo no encontrado.");
+    if (maintenance.tipo === "preventiva" && (
+      vehicle.ultimaMantencionId !== maintenance.id ||
+      vehicle.kilometrajeUltimaMantencion !== maintenance.kilometrajeMantencion ||
+      vehicle.kilometrajeProximaMantencion !== maintenance.kilometrajeProximaMantencion
+    )) {
+      throw new Error("El ciclo de mantención del vehículo todavía no se ha actualizado.");
+    }
+
+    const now = new Date().toISOString();
+    const userName = `${user.nombre} ${user.apellido}`.trim();
+    const history = createHistory(
+      "cierre",
+      `Mantención registrada: ${maintenance.id}. Taller: ${maintenance.taller}. Kilometraje: ${maintenance.kilometrajeMantencion.toLocaleString("es-CL")} km.`,
+      user.id, userName, task.estado, "completada"
+    );
+    return persistTask(index, {
+      ...task,
+      estado: "completada",
+      mantencionId: maintenance.id,
+      fechaCompletada: now,
+      fechaActualizacion: now,
+      completadoPorId: user.id,
+      completadoPorNombre: userName,
+      observacionesCierre: maintenance.observaciones,
+      historial: [...(task.historial ?? []), history],
+    });
+  });
 }

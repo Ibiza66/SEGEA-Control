@@ -65,15 +65,18 @@ export default function InspectionForm({
       return;
     }
 
-    const nuevaInspection: Inspection = {
-      id: inspection?.id ?? Date.now().toString(),
-      vehicleId,
-      inspector,
-      fecha,
-      estado,
-      observaciones,
-    };
+  const nuevaInspection: Inspection = {
+  ...inspection,
 
+  id: inspection?.id ?? Date.now().toString(),
+  vehicleId,
+  inspector,
+  fecha,
+  estado,
+  observaciones,
+
+  checklist: inspection?.checklist ?? [],
+};
     if (mode === "create") {
       await addInspection(nuevaInspection);
     } else {

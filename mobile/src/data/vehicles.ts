@@ -1,8 +1,10 @@
+
 import { Vehicle } from "../types/Vehicle";
 
 export const vehicles: Vehicle[] = [
   {
     id: "1",
+    nfcId: "NFC-DEMO-001",
     patente: "AA-BB-11",
     marca: "Toyota",
     modelo: "Hilux",
@@ -16,6 +18,7 @@ export const vehicles: Vehicle[] = [
   },
   {
     id: "2",
+    nfcId: "NFC-DEMO-002",
     patente: "CC-DD-22",
     marca: "Ford",
     modelo: "Ranger",
@@ -29,6 +32,7 @@ export const vehicles: Vehicle[] = [
   },
   {
     id: "3",
+    nfcId: "NFC-DEMO-003",
     patente: "EE-FF-33",
     marca: "Mitsubishi",
     modelo: "L200",

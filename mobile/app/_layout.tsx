@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+
+import { useEffect, useRef, useState } from "react";
 import {
   Stack,
   usePathname,
@@ -9,6 +10,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import {
   ActivityIndicator,
+  Alert,
   StyleSheet,
   Text,
   View,
@@ -18,10 +20,17 @@ import { loadVehicles } from "../src/services/vehicle.service";
 import { loadMembers } from "../src/services/member.service";
 import { loadTasks } from "../src/services/task.service";
 import { loadInspections } from "../src/services/inspection.service";
+import { loadMaintenances } from "../src/services/maintenance.service";
+
+import {
+  getPendingMaintenance,
+  recoverPendingMaintenance,
+} from "../src/services/maintenanceWorkflow.service";
 
 import {
   loadSession,
   isAuthenticated,
+  getCurrentUser,
 } from "../src/services/auth.service";
 
 import BottomNavigation from "../src/components/layout/BottomNavigation";
@@ -35,16 +44,40 @@ export default function RootLayout() {
 
   const [initialized, setInitialized] = useState(false);
 
+  const [recovering, setRecovering] = useState(false);
+
+  const [initializationError, setInitializationError] =
+    useState(false);
+
+  const recoveryRef = useRef(false);
+
+  const recoveredUserRef = useRef<string | null>(null);
+
   const isPublicRoute =
     (pathname === "/" && segments[0] !== "(tabs)") ||
     pathname === "/login";
 
   const authenticated = isAuthenticated();
 
+  const currentUser = getCurrentUser();
+
+  const administratorId =
+    authenticated &&
+    currentUser?.activo &&
+    currentUser.rol === "administrador"
+      ? currentUser.id
+      : null;
+
   const showBottomNavigation =
     initialized &&
     authenticated &&
-    !isPublicRoute;
+    !isPublicRoute &&
+    !recovering &&
+    !initializationError;
+
+  // ==========================================
+  // CARGA INICIAL
+  // ==========================================
 
   useEffect(() => {
     async function initializeData() {
@@ -56,11 +89,19 @@ export default function RootLayout() {
           loadMembers(),
           loadTasks(),
           loadInspections(),
+          loadMaintenances(),
         ]);
       } catch (error) {
         console.error(
           "Error al inicializar la aplicación:",
           error
+        );
+
+        setInitializationError(true);
+
+        Alert.alert(
+          "Error de inicialización",
+          "No se pudieron cargar todos los datos. Cierra y vuelve a abrir la aplicación."
         );
       } finally {
         setInitialized(true);
@@ -70,8 +111,101 @@ export default function RootLayout() {
     initializeData();
   }, []);
 
+  // ==========================================
+  // RECUPERACIÓN DE MANTENCIONES
+  // ==========================================
+
   useEffect(() => {
-    if (!initialized || !navigationState?.key) {
+    if (!initialized || initializationError) {
+      return;
+    }
+
+    if (!administratorId) {
+      recoveredUserRef.current = null;
+      return;
+    }
+
+    if (
+      recoveryRef.current ||
+      recoveredUserRef.current === administratorId
+    ) {
+      return;
+    }
+
+    async function recoverMaintenance() {
+      recoveryRef.current = true;
+      recoveredUserRef.current = administratorId;
+
+      setRecovering(true);
+
+      try {
+        const pending = await getPendingMaintenance();
+
+        if (!pending) {
+          return;
+        }
+
+        const user = getCurrentUser();
+
+        if (
+          !user?.activo ||
+          user.rol !== "administrador" ||
+          user.id !== administratorId
+        ) {
+          return;
+        }
+
+        const recovered =
+          await recoverPendingMaintenance();
+
+        if (recovered) {
+          Alert.alert(
+            "Mantención recuperada",
+            `Se completó correctamente el registro pendiente del vehículo ${recovered.patente}.\n\n` +
+              "La mantención fue registrada y su tarea asociada quedó completada."
+          );
+        }
+      } catch (error) {
+        console.error(
+          "Error al recuperar mantención:",
+          error
+        );
+
+        Alert.alert(
+          "Mantención pendiente",
+          "No se pudo finalizar el registro pendiente.\n\n" +
+            (
+              error instanceof Error
+                ? error.message
+                : "Ocurrió un error durante la recuperación."
+            ) +
+            "\n\nNo registres otra mantención hasta resolver este problema."
+        );
+      } finally {
+        recoveryRef.current = false;
+        setRecovering(false);
+      }
+    }
+
+    recoverMaintenance();
+  }, [
+    initialized,
+    initializationError,
+    administratorId,
+  ]);
+
+  // ==========================================
+  // PROTECCIÓN DE RUTAS
+  // ==========================================
+
+  useEffect(() => {
+    if (
+      !initialized ||
+      initializationError ||
+      recovering ||
+      recoveryRef.current ||
+      !navigationState?.key
+    ) {
       return;
     }
 
@@ -85,6 +219,8 @@ export default function RootLayout() {
     }
   }, [
     initialized,
+    initializationError,
+    recovering,
     navigationState?.key,
     authenticated,
     isPublicRoute,
@@ -93,6 +229,8 @@ export default function RootLayout() {
 
   const showLoading =
     !initialized ||
+    initializationError ||
+    recovering ||
     (!authenticated && !isPublicRoute) ||
     (authenticated && isPublicRoute);
 
@@ -112,13 +250,19 @@ export default function RootLayout() {
         <View style={styles.loadingOverlay}>
           <GradientBackground>
             <View style={styles.loadingContainer}>
-              <ActivityIndicator
-                size="large"
-                color="#005A9C"
-              />
+              {!initializationError && (
+                <ActivityIndicator
+                  size="large"
+                  color="#005A9C"
+                />
+              )}
 
               <Text style={styles.loadingText}>
-                Cargando SEGEA Control...
+                {initializationError
+                  ? "Error al cargar los datos. Reinicia la aplicación."
+                  : recovering
+                  ? "Verificando registros pendientes..."
+                  : "Cargando SEGEA Control..."}
               </Text>
             </View>
           </GradientBackground>
@@ -145,6 +289,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    paddingHorizontal: 24,
   },
 
   loadingText: {
@@ -152,5 +297,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "500",
     color: "#005A9C",
+    textAlign: "center",
   },
 });

@@ -1,23 +1,31 @@
 import { useRef, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import GradientBackground from "@/src/components/layout/GradientBackground";
 import PrimaryButton from "@/src/components/ui/PrimaryButton";
-import ChecklistItem from "@/src/components/checklist/ChecklistItem";
 import { Theme } from "@/src/theme/theme";
 import { vehicles } from "@/src/data/vehicles";
-import { addInspection, loadInspections, getInspectionById } from "@/src/services/inspection.service";
-import { Inspection } from "@/src/types/Inspection";
+import { loadVehicles, getVehicleById, updateVehicleMileage, getMaintenanceInfo } from "@/src/services/vehicle.service";
+import { addInspection, loadInspections, getInspectionById, getInspectionResult } from "@/src/services/inspection.service";
+import { Inspection, ChecklistCondition } from "@/src/types/Inspection";
 import { getCurrentUser } from "@/src/services/auth.service";
+import { syncVehicleMaintenanceTask } from "@/src/services/task.service";
 
 const items = [
   "Neumáticos", "Luces", "Frenos", "Espejos", "Bocina",
   "Cinturones", "Extintor", "Botiquín", "Documentación",
   "Nivel de aceite", "Nivel de refrigerante", "Limpiaparabrisas",
   "Triángulos de seguridad",
+];
+
+const options: { value: ChecklistCondition; color: string }[] = [
+  { value: "Bueno", color: "#15803D" },
+  { value: "Malo", color: "#DC2626" },
+  { value: "Con observaciones", color: "#B45309" },
+  { value: "No aplica", color: "#64748B" },
 ];
 
 function formatDate(value?: Date | string | null) {
@@ -41,24 +49,29 @@ export default function VehicleChecklistScreen() {
     return current;
   }
   const vehicle = vehicles.find(v => String(v.id) === String(id));
-  const [checked, setChecked] = useState<(boolean | null)[]>(items.map(() => null));
+  const [checked, setChecked] = useState<(ChecklistCondition | null)[]>(items.map(() => null));
   const [observations, setObservations] = useState<string[]>(items.map(() => ""));
   const [photos, setPhotos] = useState<string[]>(items.map(() => ""));
+  const [km, setKm] = useState("");
   const [general, setGeneral] = useState("");
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const busy = useRef(false);
   const saved = useRef(false);
   const pendingRecord = useRef<Inspection | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const locked = saving || submitted || retrying;
   const answered = checked.filter(v => v !== null).length;
-  const failed = checked.filter(v => v === false).length;
+  const failed = checked.filter(v => v === "Malo").length;
+  const observed = checked.filter(v => v === "Con observaciones").length;
+  const notApplicable = checked.filter(v => v === "No aplica").length;
 
   function goBack() {
     if (router.canGoBack()) router.back();
     else router.replace("/(tabs)");
   }
 
-  function toggle(index: number, value: boolean) {
+  function toggle(index: number, value: ChecklistCondition) {
     if (busy.current || saved.current) return;
     setChecked(prev => prev.map((v, i) => i === index ? value : v));
   }
@@ -92,32 +105,79 @@ export default function VehicleChecklistScreen() {
     setSaving(true);
     try {
       // Identidad obtenida de la sesión local de prueba.
-      const inspection: Inspection = {
-        id: pendingRecord.current?.id ?? `INSP-${Date.now()}`,
+      const inspection: Inspection = pendingRecord.current ?? {
+        id: `INSP-${Date.now()}`,
         vehicleId: vehicle.id,
         inspector: "",
         trabajadorId: current.id,
         trabajadorNombre: `${current.nombre} ${current.apellido}`,
-        fecha: pendingRecord.current?.fecha ?? new Date().toISOString(),
+        fecha: new Date().toISOString(),
         estado: "Pendiente",
         observaciones: general.trim(),
+        kilometrajeActual: Number(km),
+        kilometrajeAnterior: Number.isFinite(vehicle.kilometraje) ? vehicle.kilometraje : undefined,
+        versionChecklist: "vehiculo-provisional-1",
         origen: "check-in",
         checklist: items.map((item, index) => ({
-          item, cumple: checked[index], observacion: observations[index].trim(),
+          item,
+          condicion: checked[index] ?? undefined,
+          criticidad: item === "Frenos" ? "Critico" : "Por definir",
+          cumple: checked[index] === "Bueno" ? true : checked[index] === "Malo" ? false : null,
+          observacion: observations[index].trim(),
+          motivoNoAplica: checked[index] === "No aplica" ? observations[index].trim() : undefined,
           foto: photos[index] || undefined,
         })),
       };
       pendingRecord.current = inspection;
+      setRetrying(true);
+      await loadVehicles();
       await loadInspections();
       // Reintento con el mismo ID si el guardado anterior fue incierto.
       if (!validateWorker()) return;
-      if (!getInspectionById(inspection.id)) await addInspection(inspection);
+      if (!getInspectionById(inspection.id)) {
+        const latest = getVehicleById(inspection.vehicleId);
+        if (!latest || inspection.kilometrajeActual === undefined ||
+            inspection.kilometrajeActual < latest.kilometraje) {
+          pendingRecord.current = null;
+          setRetrying(false);
+          Alert.alert("Kilometraje inválido", "Revisa el kilometraje vigente del vehículo antes de enviar.");
+          return;
+        }
+        await addInspection(inspection);
+      }
+      const stored = getInspectionById(inspection.id);
+      if (!stored || stored.trabajadorId !== current.id ||
+          stored.vehicleId !== inspection.vehicleId ||
+          stored.kilometrajeActual === undefined || !stored.trabajadorNombre) {
+        throw new Error("No se pudo verificar la inspección guardada.");
+      }
+      if (!validateWorker()) return;
+      const updated = await updateVehicleMileage({
+        vehicleId: stored.vehicleId,
+        kilometraje: stored.kilometrajeActual,
+        trabajadorId: current.id,
+        trabajadorNombre: stored.trabajadorNombre,
+        inspeccionId: stored.id,
+        fecha: stored.fecha,
+      });
+      const maintenance = getMaintenanceInfo(updated);
+      let taskMessage = "";
+      try {
+        const task = await syncVehicleMaintenanceTask(updated);
+        if (task && task.estado !== "completada") {
+          taskMessage = "\nTarea de mantención registrada o actualizada.";
+        }
+      } catch (taskError) {
+        console.error("Error al sincronizar tarea de mantención:", taskError);
+        taskMessage = "\nNo se pudo sincronizar la tarea de mantención. Informa al administrador. No repitas la inspección.";
+      }
       saved.current = true;
       setSubmitted(true);
-      Alert.alert("Inspección guardada", "Quedó pendiente de revisión del inspector en este dispositivo.", [{ text: "OK", onPress: goBack }]);
+      setRetrying(false);
+      Alert.alert("Inspección guardada", `Resultado: ${getInspectionResult(stored)}.\nKilometraje: ${updated.kilometraje.toLocaleString("es-CL")} km.\n${maintenance.mensaje}${taskMessage}\nPendiente de revisión. Este registro no autoriza la salida a terreno.`, [{ text: "OK", onPress: goBack }]);
     } catch (error) {
       console.error(error);
-      Alert.alert("Error de guardado", "No se pudo confirmar el guardado. Puedes volver a intentarlo.");
+      Alert.alert("Guardado no confirmado", "La inspección o el kilometraje pueden haberse guardado parcialmente. Reintenta sin cambiar los datos. Si el error persiste, informa al responsable.");
     } finally {
       busy.current = false;
       setSaving(false);
@@ -127,16 +187,21 @@ export default function VehicleChecklistScreen() {
   function confirmSend() {
     if (!vehicle || busy.current || saved.current) return;
     if (!validateWorker()) return;
+    if (pendingRecord.current) { void save(); return; }
+    if (!/^\d+$/.test(km) || !Number.isSafeInteger(Number(km)) || (Number.isFinite(vehicle.kilometraje) && Number(km) < vehicle.kilometraje)) {
+      Alert.alert("Kilometraje inválido", "Ingresa un kilometraje entero, no inferior al registrado. Si el odómetro fue reemplazado, informa al responsable.");
+      return;
+    }
     if (checked.includes(null)) {
       Alert.alert("Checklist incompleto", "Debe revisar todos los puntos.");
       return;
     }
-    const missing = checked.findIndex((v, i) => v === false && !observations[i].trim());
+    const missing = checked.findIndex((v, i) => v !== "Bueno" && !observations[i].trim());
     if (missing !== -1) {
-      Alert.alert("Observación requerida", `Debe ingresar una observación para ${items[missing]}.`);
+      Alert.alert("Observación requerida", `Debe ingresar una observación o justificación para ${items[missing]}.`);
       return;
     }
-    Alert.alert("Enviar inspección", failed ? `Hay ${failed} punto(s) no conforme(s). Se registrarán para revisión. No utilices el vehículo si presenta fallas que comprometan la seguridad.` : "El checklist quedará pendiente de revisión. Esto no autoriza por sí solo el uso del vehículo.", [
+    Alert.alert("Enviar inspección", `Buenos: ${checked.filter(v => v === "Bueno").length}\nMalos: ${failed}\nCon observaciones: ${observed}\nNo aplica: ${notApplicable}\nKilometraje: ${Number(km).toLocaleString("es-CL")} km\n\nPendiente de revisión. Este registro no autoriza la salida a terreno.`, [
       { text: "Cancelar", style: "cancel" }, { text: "Enviar", onPress: save },
     ]);
   }
@@ -147,7 +212,8 @@ export default function VehicleChecklistScreen() {
         <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <Pressable style={styles.back} onPress={() => {
             if (busy.current) return;
-            if (!saved.current && (answered || general.trim() || observations.some(Boolean) || photos.some(Boolean))) {
+            if (retrying && !saved.current) { Alert.alert("Guardado pendiente", "Reintenta el guardado antes de salir. Si persiste el error, informa al responsable."); return; }
+            if (!saved.current && (answered || km.trim() || general.trim() || observations.some(Boolean) || photos.some(Boolean))) {
               Alert.alert("Salir del checklist", "Se perderán los cambios no guardados.", [{ text: "Cancelar", style: "cancel" }, { text: "Salir", style: "destructive", onPress: goBack }]);
             } else goBack();
           }}>
@@ -165,6 +231,8 @@ export default function VehicleChecklistScreen() {
                 </View>
               </View>
               <Text style={styles.vehicleInfo}>Kilometraje: {typeof vehicle.kilometraje === "number" && Number.isFinite(vehicle.kilometraje) ? `${vehicle.kilometraje.toLocaleString("es-CL")} km` : "Sin registrar"}</Text>
+              <Text style={styles.vehicleInfo}>Kilometraje actual (km) *</Text>
+              <TextInput style={[styles.input, { minHeight: 48, marginBottom: 12 }]} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!locked} placeholder="Ej. 125150" placeholderTextColor={Theme.colors.textSecondary} />
               <Text style={styles.vehicleInfo}>Revisión técnica: {formatDate(vehicle.revisionTecnica)}</Text>
               <Text style={styles.vehicleInfo}>Trabajador: {worker?.nombre} {worker?.apellido}</Text>
             </View>
@@ -172,14 +240,41 @@ export default function VehicleChecklistScreen() {
             <View style={styles.vehicleCard}>
               <Text style={styles.vehicleTitle}>Avance: {answered} de {items.length}</Text>
               <View style={styles.track}><View style={[styles.fill, { width: `${answered / items.length * 100}%` }]} /></View>
-              <Text style={styles.vehicleInfo}>{failed} punto(s) no conforme(s)</Text>
+              <Text style={styles.vehicleInfo}>{checked.filter(v => v === "Bueno").length} buenos · {failed} malos · {observed} con observaciones · {notApplicable} no aplica</Text>
             </View>
-            {items.map((item, index) => <ChecklistItem key={item} title={item} value={checked[index]} observation={observations[index]} onObservationChange={text => updateObservation(index, text)} onChange={value => toggle(index, value)} photo={photos[index]} onAddPhoto={() => addPhoto(index)} />)}
+            {items.map((item, index) => (
+              <View key={item} style={styles.vehicleCard}>
+                <Text style={styles.vehicleTitle}>{item}</Text>
+                <View style={styles.options}>
+                  {options.map(option => (
+                    <Pressable key={option.value} disabled={locked}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: checked[index] === option.value, disabled: locked }}
+                      onPress={() => toggle(index, option.value)}
+                      style={[styles.option, checked[index] === option.value && { borderColor: option.color, backgroundColor: option.color + "18" }]}>
+                      <Text style={{ color: option.color, fontWeight: "600", textAlign: "center" }}>{option.value}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={styles.vehicleInfo}>{checked[index] === "No aplica" ? "Justificación obligatoria" : checked[index] === "Malo" || checked[index] === "Con observaciones" ? "Observación obligatoria" : "Observación opcional"}</Text>
+                <TextInput style={styles.input} multiline value={observations[index]} onChangeText={text => updateObservation(index, text)} editable={!locked} placeholder="Escribe aquí" placeholderTextColor={Theme.colors.textSecondary} textAlignVertical="top" />
+                <Pressable disabled={locked} onPress={() => addPhoto(index)} style={styles.photoAction}>
+                  <Ionicons name="camera-outline" size={22} color={Theme.colors.primary} />
+                  <Text style={styles.backText}>{photos[index] ? "Cambiar evidencia" : "Adjuntar evidencia"}</Text>
+                </Pressable>
+                {!!photos[index] && <>
+                  <Image source={{ uri: photos[index] }} style={styles.photo} resizeMode="cover" />
+                  <Pressable disabled={locked} onPress={() => setPhotos(prev => prev.map((v, i) => i === index ? "" : v))}>
+                    <Text style={{ color: "#DC2626", marginTop: 8 }}>Eliminar fotografía</Text>
+                  </Pressable>
+                </>}
+              </View>
+            ))}
             <View style={styles.vehicleCard}>
               <Text style={styles.vehicleTitle}>Observaciones generales</Text>
-              <TextInput style={styles.input} multiline value={general} onChangeText={setGeneral} editable={!saving && !submitted} placeholder="Agregar observaciones (opcional)" placeholderTextColor={Theme.colors.textSecondary} textAlignVertical="top" />
+              <TextInput style={styles.input} multiline value={general} onChangeText={setGeneral} editable={!locked} placeholder="Agregar observaciones (opcional)" placeholderTextColor={Theme.colors.textSecondary} textAlignVertical="top" />
             </View>
-            <PrimaryButton title={submitted ? "Inspección guardada" : saving ? "Guardando..." : "Enviar inspección"} onPress={confirmSend} />
+            <PrimaryButton title={submitted ? "Inspección guardada" : saving ? "Guardando..." : retrying ? "Reintentar guardado" : "Enviar inspección"} onPress={confirmSend} />
             <Text style={styles.note}>Registro local de prueba. Pendiente de autenticación segura y sincronización entre dispositivos.</Text>
           </>}
         </ScrollView>
@@ -202,5 +297,9 @@ const styles = StyleSheet.create({
   track: { height: 8, borderRadius: 8, backgroundColor: "#E2E8F0", overflow: "hidden", marginBottom: 10 },
   fill: { height: 8, borderRadius: 8, backgroundColor: Theme.colors.primary },
   input: { minHeight: 100, borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 12, padding: 12, color: Theme.colors.text, fontSize: Theme.typography.body },
+  options: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", marginBottom: 12 },
+  option: { width: "48%", minHeight: 48, justifyContent: "center", borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 10, padding: 8, marginBottom: 8 },
+  photoAction: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12 },
+  photo: { width: "100%", height: 160, borderRadius: 10, marginTop: 12 },
   note: { color: Theme.colors.textSecondary, fontSize: 13, marginTop: 12, textAlign: "center" },
 });

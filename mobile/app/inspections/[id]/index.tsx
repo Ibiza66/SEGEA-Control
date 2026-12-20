@@ -59,7 +59,7 @@ export default function InspectionDetailScreen() {
   const pending = inspection?.estado === "Pendiente";
   const statusColor = inspection?.estado === "Aprobada" ? Theme.colors.success : inspection?.estado === "Rechazada" ? Theme.colors.danger : Theme.colors.warning;
 
- async function review(estado: "Aprobada" | "Rechazada") {
+async function review(estado: "Aprobada" | "Rechazada") {
   const user = getCurrentUser();
 
   if (

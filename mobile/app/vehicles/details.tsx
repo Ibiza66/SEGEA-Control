@@ -22,12 +22,21 @@ import { Theme } from "../../src/theme/theme";
 import {
   deleteVehicle,
   getVehicleById,
+  getMaintenanceInfo,
+  loadVehicles,
 } from "../../src/services/vehicle.service";
 
 import {
   getInspectionsByVehicleId,
   loadInspections,
 } from "../../src/services/inspection.service";
+
+import {
+  getMaintenancesByVehicleId,
+  loadMaintenances,
+} from "../../src/services/maintenance.service";
+import { getCurrentUser } from "../../src/services/auth.service";
+import type { Maintenance } from "../../src/types/Maintenance";
 
 function formatDate(value?: Date | string | null) {
   if (!value) return "Sin registrar";
@@ -44,7 +53,7 @@ export default function VehicleDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
 
-  const vehicle = getVehicleById(id);
+  const [vehicle, setVehicle] = useState(() => getVehicleById(id));
 
   const [inspections, setInspections] = useState(
   vehicle
@@ -67,12 +76,15 @@ const [inspectionError, setInspectionError] =
       setInspectionError(false);
 
       try {
+        await loadVehicles();
+        const currentVehicle = getVehicleById(id);
+        if (active) setVehicle(currentVehicle);
         await loadInspections();
 
         if (active) {
           setInspections(
-            vehicle
-              ? [...getInspectionsByVehicleId(vehicle.id)]
+            currentVehicle
+              ? [...getInspectionsByVehicleId(currentVehicle.id)]
               : []
           );
         }
@@ -97,8 +109,43 @@ const [inspectionError, setInspectionError] =
     return () => {
       active = false;
     };
-  }, [vehicle])
+  }, [id])
 );
+
+  const [maintenanceHistory, setMaintenanceHistory] = useState<Maintenance[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [historyError, setHistoryError] = useState(false);
+  const user = getCurrentUser();
+  const canViewHistory = !!user?.activo && user.rol === "administrador";
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setMaintenanceHistory([]);
+      setLoadingHistory(true);
+      setHistoryError(false);
+
+      async function loadHistory() {
+        try {
+          if (!canViewHistory) return;
+          await loadMaintenances();
+          const currentUser = getCurrentUser();
+          if (active && currentUser?.activo && currentUser.rol === "administrador") {
+            setMaintenanceHistory([...getMaintenancesByVehicleId(id)].sort(
+              (a, b) => Date.parse(b.fechaMantencion) - Date.parse(a.fechaMantencion)
+            ));
+          }
+        } catch (error) {
+          console.error("Error al cargar mantenciones:", error);
+          if (active) setHistoryError(true);
+        } finally {
+          if (active) setLoadingHistory(false);
+        }
+      }
+      void loadHistory();
+      return () => { active = false; };
+    }, [id, canViewHistory])
+  );
 
   const estadoColor =
     vehicle?.estado === "Activo"
@@ -152,6 +199,19 @@ const [inspectionError, setInspectionError] =
       </GradientBackground>
     );
   }
+
+  const maintenance = getMaintenanceInfo(vehicle);
+  const maintenanceColor = maintenance.estado === "Vencida" || maintenance.estado === "Requerida"
+    ? "#DC2626" : maintenance.estado === "Por vencer"
+      ? "#B45309" : String(maintenance.estado) === "Al dia" || String(maintenance.estado) === "Al día"
+        ? "#15803D" : "#64748B";
+  const start = vehicle.kilometrajeUltimaMantencion;
+  const end = vehicle.kilometrajeProximaMantencion;
+  const progress = typeof start === "number" && Number.isFinite(start) &&
+    typeof end === "number" && Number.isFinite(end) && end > start &&
+    Number.isFinite(vehicle.kilometraje) && vehicle.kilometraje >= start
+    ? Math.min(100, (vehicle.kilometraje - start) / (end - start) * 100)
+    : null;
 
   return (
     <GradientBackground>
@@ -249,6 +309,98 @@ const [inspectionError, setInspectionError] =
             value={formatDate(vehicle.revisionTecnica)}
           />
         </View>
+
+        <Text style={styles.sectionTitle}>Mantención preventiva</Text>
+        <View style={styles.infoCard}>
+          <View style={styles.maintenanceHeader}>
+            <Ionicons name="construct-outline" size={26} color={maintenanceColor} />
+            <Text style={[styles.maintenanceStatus, { color: maintenanceColor }]}>
+              {String(maintenance.estado) === "Al dia" || String(maintenance.estado) === "Al día" ? "Al día" : maintenance.estado}
+            </Text>
+          </View>
+          <Text style={styles.observation}>{maintenance.mensaje}</Text>
+          {progress !== null && (
+            <View style={styles.progressSection}>
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressFill, { width: `${progress}%` as `${number}%`, backgroundColor: maintenanceColor }]} />
+              </View>
+              <View style={styles.progressLabels}>
+                <Text style={styles.itemLabel}>{formatKm(start)}</Text>
+                <Text style={styles.itemLabel}>{formatKm(end)}</Text>
+              </View>
+              <Text style={styles.itemLabel}>{progress.toFixed(1).replace(".", ",")}% del intervalo recorrido</Text>
+            </View>
+          )}
+          <View style={styles.maintenanceDivider} />
+          <Item icon="construct" label="Última mantención (km)" value={formatKm(start)} />
+          <Item icon="speedometer" label="Kilometraje actual" value={formatKm(vehicle.kilometraje)} />
+          <Item icon="flag-outline" label="Próxima mantención" value={formatKm(end)} />
+          <Item icon="repeat" label="Intervalo de mantención" value={formatKm(vehicle.intervaloMantencionKm)} />
+          <Item icon="notifications-outline" label="Anticipación de alerta" value={formatKm(vehicle.umbralAlertaMantencionKm)} />
+          <View style={styles.maintenanceDivider} />
+          <Item icon="person-outline" label="Último kilometraje registrado por" value={vehicle.kilometrajeActualizadoPorNombre || "Sin registrar"} />
+          <Item icon="time-outline" label="Fecha y hora de actualización" value={formatDateTime(vehicle.fechaActualizacionKilometraje)} />
+        </View>
+
+        {canViewHistory && (
+          <>
+            <Text style={styles.sectionTitle}>Historial de mantenciones</Text>
+            <View style={styles.infoCard}>
+              {loadingHistory ? (
+                <Text style={styles.observation}>Cargando mantenciones...</Text>
+              ) : historyError ? (
+                <Text style={styles.observation}>No se pudo cargar el historial de mantenciones.</Text>
+              ) : maintenanceHistory.length === 0 ? (
+                <Text style={styles.observation}>Este vehículo aún no tiene mantenciones registradas.</Text>
+              ) : maintenanceHistory.map((record, index) => (
+                <Pressable
+                  key={record.id}
+                  style={[styles.historyItem, index > 0 && styles.historySeparator]}
+                  accessibilityRole="button"
+                  onPress={() => router.push({
+                    pathname: "/maintenance/details",
+                    params: { id: record.id },
+                  })}
+                >
+                  <View style={styles.historyHeader}>
+                    <View style={styles.historyIcon}>
+                      <Ionicons name="construct-outline" size={24} color={Theme.colors.primary} />
+                    </View>
+                    <View style={styles.historyHeading}>
+                      <Text style={styles.itemValue}>
+                        {record.tipo === "preventiva" ? "Mantención preventiva" : "Mantención correctiva"}
+                      </Text>
+                      <Text style={styles.itemLabel}>{formatDate(record.fechaMantencion)}</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={20} color={Theme.colors.textSecondary} />
+                  </View>
+                  <View style={styles.historyMetrics}>
+                    <View style={styles.historyHeading}>
+                      <Text style={styles.itemLabel}>Kilometraje</Text>
+                      <Text style={styles.itemValue}>{formatKm(record.kilometrajeMantencion)}</Text>
+                    </View>
+                    {record.tipo === "preventiva" && (
+                      <View style={styles.historyHeading}>
+                        <Text style={styles.itemLabel}>Próxima mantención</Text>
+                        <Text style={styles.itemValue}>{formatKm(record.kilometrajeProximaMantencion)}</Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={styles.historyMeta}>
+                    <Ionicons name="business-outline" size={20} color={Theme.colors.primary} />
+                    <Text style={[styles.observation, styles.historyHeading]}>{record.taller}</Text>
+                  </View>
+                  <View style={styles.historyMeta}>
+                    <Ionicons name="attach-outline" size={20} color={Theme.colors.primary} />
+                    <Text style={[styles.observation, styles.historyHeading]}>
+                     {record.documentos.length} {record.documentos.length === 1 ? "documento adjunto" : "documentos adjuntos"}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        )}
 
         <Text style={styles.sectionTitle}>
           Historial de inspecciones
@@ -412,6 +564,17 @@ const [inspectionError, setInspectionError] =
   );
 }
 
+function formatKm(value?: number) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? `${value.toLocaleString("es-CL")} km` : "Sin registrar";
+}
+
+function formatDateTime(value?: string) {
+  if (!value) return "Sin registrar";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Fecha inválida" : date.toLocaleString("es-CL");
+}
+
 type ItemProps = {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
@@ -441,6 +604,20 @@ function Item({ icon, label, value }: ItemProps) {
 }
 
 const styles = StyleSheet.create({
+  historyItem: { gap: 12, paddingVertical: 8 },
+  historySeparator: { borderTopWidth: 1, borderTopColor: "#E5E7EB", marginTop: 12, paddingTop: 20 },
+  historyHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
+  historyIcon: { width: 44, height: 44, borderRadius: 12, backgroundColor: "#EAF3F8", alignItems: "center", justifyContent: "center" },
+  historyHeading: { flex: 1, minWidth: 0 },
+  historyMetrics: { flexDirection: "row", gap: 12, borderTopWidth: 1, borderTopColor: "#E5E7EB", paddingTop: 12 },
+  historyMeta: { flexDirection: "row", alignItems: "center", gap: 8 },
+  maintenanceHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
+  maintenanceStatus: { fontSize: 20, fontWeight: "700", flexShrink: 1 },
+  progressSection: { marginTop: 18, gap: 8 },
+  progressTrack: { height: 10, borderRadius: 8, backgroundColor: "#E5E7EB", overflow: "hidden" },
+  progressFill: { height: 10, borderRadius: 8 },
+  progressLabels: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
+  maintenanceDivider: { height: 1, backgroundColor: "#E5E7EB", marginVertical: 18 },
   container: {
     flex: 1,
     backgroundColor: "transparent",

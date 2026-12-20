@@ -1,16 +1,70 @@
+
+/**
+ * Estado anterior de la inspección.
+ * Se conserva temporalmente por compatibilidad.
+ */
 export type InspectionStatus =
   | "Pendiente"
   | "Aprobada"
   | "Rechazada";
 
+/**
+ * Condición individual de cada punto del checklist.
+ */
+export type ChecklistCondition =
+  | "Bueno"
+  | "Con observaciones"
+  | "Malo"
+  | "No aplica";
+
+/**
+ * Resultado de la evaluación automática.
+ */
+export type InspectionResult =
+  | "Aprobada"
+  | "Con observaciones"
+  | "Rechazada"
+  | "Por evaluar";
+
+/**
+ * Estado independiente de la revisión del inspector.
+ */
+export type InspectionReviewStatus =
+  | "Pendiente"
+  | "Revisada";
+
+/**
+ * Clasificación de seguridad del ítem.
+ */
+export type ChecklistCriticality =
+  | "Critico"
+  | "No critico"
+  | "Condicional"
+  | "Por definir";
+
 export interface ChecklistResult {
   item: string;
+
+  // Identificador del punto del checklist
+  itemId?: string;
+
+  // Nueva condición del ítem
+  condicion?: ChecklistCondition;
+
+  // Clasificación de seguridad
+  criticidad?: ChecklistCriticality;
+
+  // Compatibilidad con el sistema anterior
   cumple: boolean | null;
+  realizadoOriginal?: boolean;
+
+  // Observaciones y evidencia
   observacion: string;
   foto?: string;
+  fotos?: string[];
 
-  // Compatibilidad con el checklist antiguo
-  realizadoOriginal?: boolean;
+  // Justificación cuando el ítem no aplica
+  motivoNoAplica?: string;
 }
 
 export interface Inspection {
@@ -20,20 +74,42 @@ export interface Inspection {
   // Trabajador que realiza el checklist
   trabajadorId?: string;
   trabajadorNombre?: string;
+  trabajadorRut?: string;
 
   // Inspector que revisa el checklist
   inspectorId?: string;
   inspectorNombre?: string;
+  inspectorRut?: string;
 
-  // Campo antiguo: compatibilidad temporal
+  // Compatibilidad con registros anteriores
   inspector: string;
+
+  // Proyecto asociado
+  proyectoId?: string;
+  proyectoNombre?: string;
 
   // Fechas
   fecha: string;
   fechaRevision?: string;
 
-  // Estado de la inspección
+  // Estado anterior: compatibilidad temporal
   estado: InspectionStatus;
+
+  // Resultado automático del checklist
+  resultadoAutomatico?: InspectionResult;
+  motivosResultado?: string[];
+
+  // Estado independiente de revisión
+  estadoRevision?: InspectionReviewStatus;
+
+  // Versión del formato y reglas de evaluación
+  versionChecklist?: string;
+  versionReglas?: string;
+
+  // Kilometraje registrado durante el checklist
+  kilometrajeActual?: number;
+  kilometrajeAnterior?: number;
+  kilometrajeProximaMantencion?: number;
 
   // Información registrada por el trabajador
   observaciones: string;
