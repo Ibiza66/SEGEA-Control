@@ -23,10 +23,11 @@ export interface Maintenance {
   // Identificación del registro
   id: string;
 
-  // Relaciones con vehículo y tarea
+  // Relaciones con vehículo, tarea e inspección
   vehicleId: string;
   taskId?: string;
   proyectoId?: string;
+  inspectionId?: string;
 
   // Información histórica del vehículo
   patente: string;
@@ -37,17 +38,24 @@ export interface Maintenance {
   tipo: MaintenanceType;
   fechaMantencion: string;
   taller: string;
+
+  // Información de la falla correctiva
+  fallaDetectada?: string;
+
+  // Trabajos y observaciones
   trabajosRealizados: string;
   observaciones?: string;
 
-  // Control de kilometraje
+  // Kilometraje de la mantención realizada
   kilometrajeMantencion: number;
+
+  // Ciclo preventivo anterior
   kilometrajeUltimaMantencionAnterior?: number;
   kilometrajeProximaMantencionAnterior?: number;
-  kilometrajeProximaMantencion: number;
-  intervaloMantencionKm?: number;
 
-  // Próxima mantención por fecha
+  // Nuevo ciclo: exclusivo de mantenciones preventivas
+  kilometrajeProximaMantencion?: number;
+  intervaloMantencionKm?: number;
   fechaProximaMantencion?: string;
 
   // Información económica

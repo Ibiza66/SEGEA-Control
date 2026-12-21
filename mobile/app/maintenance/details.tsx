@@ -64,12 +64,44 @@ export default function MaintenanceDetailsScreen() {
     <Text style={styles.title}>Detalle de mantención</Text>
     {!allowed ? <Text style={styles.value}>No tienes permisos para consultar esta mantención.</Text> : loading ? <ActivityIndicator color={Theme.colors.primary}/> : error ? <Text style={styles.value}>No se pudo cargar la mantención.</Text> : !record ? <Text style={styles.value}>Mantención no encontrada.</Text> : <>
       <View style={styles.card}>
-        <View style={styles.row}><Ionicons name="construct-outline" size={34} color={Theme.colors.primary}/><View style={styles.flex}><Text style={styles.section}>{record.tipo === "preventiva" ? "Mantención preventiva" : "Mantención correctiva"}</Text><Text style={styles.value}>{record.marca} {record.modelo} · {record.patente}</Text><Text style={styles.label}>{date(record.fechaMantencion)}</Text></View></View>
+        <View style={styles.row}><Ionicons
+  name={
+    record.tipo === "preventiva"
+      ? "construct-outline"
+      : "build-outline"
+  }
+  size={34}
+  color={
+    record.tipo === "preventiva"
+      ? Theme.colors.primary
+      : Theme.colors.warning
+  }
+/><View style={styles.flex}><Text style={styles.section}>{record.tipo === "preventiva" ? "Mantención preventiva" : "Mantención correctiva"}</Text><Text style={styles.value}>{record.marca} {record.modelo} · {record.patente}</Text><Text style={styles.label}>{date(record.fechaMantencion)}</Text></View></View>
       </View>
       <Section title="Información técnica">
         <View style={styles.row}><View style={styles.flex}><Field label="Kilometraje" value={km(record.kilometrajeMantencion)}/></View>{record.tipo === "preventiva" && <View style={styles.flex}><Field label="Próxima mantención" value={km(record.kilometrajeProximaMantencion)}/></View>}</View>
         {record.tipo === "preventiva" && <><Field label="Intervalo" value={km(record.intervaloMantencionKm)}/><Field label="Fecha próxima mantención" value={date(record.fechaProximaMantencion)}/></>}
-        <Field label="Taller" value={record.taller}/><Field label="Trabajos realizados" value={record.trabajosRealizados}/><Field label="Observaciones" value={record.observaciones || "Sin observaciones"}/>
+        <Field
+  label="Taller"
+  value={record.taller}
+/>
+
+{record.tipo === "correctiva" && (
+  <Field
+    label="Falla detectada"
+    value={record.fallaDetectada}
+  />
+)}
+
+<Field
+  label="Trabajos realizados"
+  value={record.trabajosRealizados}
+/>
+
+<Field
+  label="Observaciones"
+  value={record.observaciones || "Sin observaciones"}
+/>
       </Section>
       <Section title="Información económica">
         <Field label="Costo de mantención" value={typeof record.costo === "number" ? record.costo.toLocaleString("es-CL", { style: "currency", currency: "CLP" }) : undefined}/><Field label="Número de factura" value={record.numeroFactura}/>
@@ -89,7 +121,40 @@ export default function MaintenanceDetailsScreen() {
           </Pressable>;
         })}
       </Section>
-      <Section title="Trazabilidad"><Field label="Responsable asignado" value={record.responsableNombre}/><Field label="Registrado por" value={record.registradoPorNombre}/><Field label="Fecha y hora de registro" value={date(record.fechaRegistro, true)}/><Field label="ID de mantención" value={record.id}/><Field label="ID de tarea asociada" value={record.taskId}/></Section>
+
+<Section title="Trazabilidad">
+  <Field
+    label="Responsable asignado"
+    value={record.responsableNombre}
+  />
+
+  <Field
+    label="Registrado por"
+    value={record.registradoPorNombre}
+  />
+
+  <Field
+    label="Fecha y hora de registro"
+    value={date(record.fechaRegistro, true)}
+  />
+
+  <Field
+    label="ID de mantención"
+    value={record.id}
+  />
+
+  <Field
+    label="ID de tarea asociada"
+    value={record.taskId}
+  />
+
+  {record.inspectionId && (
+    <Field
+      label="ID de inspección de origen"
+      value={record.inspectionId}
+    />
+  )}
+</Section>
     </>}
   </ScreenContainer>;
 }

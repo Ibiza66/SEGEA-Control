@@ -212,6 +212,54 @@ function validateWorkflow(maintenance: Maintenance) {
     }
   }
 
+// Validar kilometraje de mantenciones correctivas
+// antes de guardar una operación pendiente.
+if (maintenance.tipo === "correctiva") {
+  if (
+    !Number.isSafeInteger(vehicle.kilometraje) ||
+    vehicle.kilometraje < 0
+  ) {
+    throw new Error(
+      "El kilometraje actual del vehículo no es válido."
+    );
+  }
+
+  const maintenanceDate = Date.parse(
+    maintenance.fechaMantencion
+  );
+
+  const previousMileageDate = Date.parse(
+    vehicle.fechaActualizacionKilometraje ?? ""
+  );
+
+  if (
+    maintenance.kilometrajeMantencion >
+      vehicle.kilometraje &&
+    Number.isFinite(previousMileageDate)
+  ) {
+    const previousDay = new Date(
+      previousMileageDate
+    );
+
+    previousDay.setHours(0, 0, 0, 0);
+
+    const maintenanceDay = new Date(
+      maintenanceDate
+    );
+
+    maintenanceDay.setHours(0, 0, 0, 0);
+
+    if (
+      maintenanceDay.getTime() <
+      previousDay.getTime()
+    ) {
+      throw new Error(
+        "El kilometraje informado no coincide con la cronología de los registros."
+      );
+    }
+  }
+}
+
   if (
     maintenance.tipo === "preventiva" &&
     vehicle.ultimaMantencionId !== maintenance.id
@@ -360,17 +408,19 @@ async function executeWorkflow(
     savedMaintenance.id
   );
 
-  // 4. Evaluar el nuevo ciclo preventivo.
-  const updatedVehicle = getVehicleById(
-    savedMaintenance.vehicleId
-  );
+ // 4. Reevaluar las tareas preventivas después
+// de cualquier mantención del vehículo.
+const updatedVehicle = getVehicleById(
+  savedMaintenance.vehicleId
+);
 
-  if (
-    updatedVehicle &&
-    savedMaintenance.tipo === "preventiva"
-  ) {
-    await syncVehicleMaintenanceTask(updatedVehicle);
-  }
+if (!updatedVehicle) {
+  throw new Error(
+    "No se encontró el vehículo actualizado."
+  );
+}
+
+await syncVehicleMaintenanceTask(updatedVehicle);
 
   // 5. Eliminar el marcador únicamente al finalizar.
   await AsyncStorage.removeItem(STORAGE_KEY);

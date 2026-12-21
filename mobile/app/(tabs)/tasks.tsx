@@ -29,7 +29,10 @@ import {
 
 import { getMaintenanceById, loadMaintenances, getMaintenances } from "@/src/services/maintenance.service";
 import type { Maintenance } from "@/src/types/Maintenance";
-import { getVehicleById } from "@/src/services/vehicle.service";
+import {
+  getVehicleById,
+  loadVehicles,
+} from "@/src/services/vehicle.service";
 import { getCurrentUser } from "@/src/services/auth.service";
 import { Task, TaskStatus } from "@/src/types/Task";
 import { Member } from "@/src/types/Member";
@@ -143,9 +146,11 @@ export default function TasksScreen() {
         setLoadError(false);
 
         try {
-          await loadTasks();
-          if (active) {
-            setMaintenanceRecords([]);
+         await loadTasks();
+await loadVehicles();
+
+if (active) {
+  setMaintenanceRecords([]);
             setMaintenanceLoadError(false);
           }
           if (canManage) {
@@ -397,7 +402,11 @@ export default function TasksScreen() {
     const maintenance =
       item.categoria === "mantencion_preventiva";
 
-    const requiresMaintenanceClosure = maintenance || item.categoria === "mantencion_correctiva";
+    const corrective =
+  item.categoria === "mantencion_correctiva";
+
+const requiresMaintenanceClosure =
+  maintenance || corrective;
     const completedMaintenance = canManage && requiresMaintenanceClosure && item.estado === "completada";
     const linkedMaintenance = completedMaintenance && !maintenanceLoadError && item.mantencionId && item.vehicleId
       ? maintenanceRecords.find(record => record.id === item.mantencionId &&
@@ -462,32 +471,53 @@ export default function TasksScreen() {
             style={[
               styles.taskIcon,
               {
-                backgroundColor: maintenance
-                  ? "#FFF3DF"
-                  : "#E8F2FC",
+                backgroundColor: requiresMaintenanceClosure
+  ? "#FFF3DF"
+  : "#E8F2FC",
               },
             ]}
           >
             <Ionicons
-              name={maintenance ? "construct-outline" : "clipboard-outline"}
-              size={25}
-              color={maintenance ? "#B45309" : "#005A9C"}
-            />
+  name={
+    maintenance
+      ? "construct-outline"
+      : corrective
+        ? "build-outline"
+        : "clipboard-outline"
+  }
+  size={25}
+  color={
+    requiresMaintenanceClosure
+      ? "#B45309"
+      : "#005A9C"
+  }
+/>
           </View>
+<View style={styles.cardHeading}>
+  <Text style={styles.taskTitle}>
+    {maintenance
+      ? "Mantención preventiva"
+      : item.titulo}
+  </Text>
 
-          <View style={styles.cardHeading}>
-            <Text style={styles.taskTitle}>
-              {maintenance && vehicle
-                ? "Mantención preventiva"
-                : item.titulo}
-            </Text>
+  {corrective && (
+    <Text style={styles.correctiveCategory}>
+      Mantención correctiva
+    </Text>
+  )}
 
-            {vehicle && (
-              <Text style={styles.vehicleSubtitle}>
-                {vehicle.marca} {vehicle.modelo} · {vehicle.patente}
-              </Text>
-            )}
-          </View>
+  {vehicle && (
+    <Text style={styles.vehicleSubtitle}>
+      {vehicle.marca} {vehicle.modelo} · {vehicle.patente}
+    </Text>
+  )}
+
+  {requiresMaintenanceClosure && !vehicle && (
+    <Text style={styles.vehicleSubtitle}>
+      Vehículo no disponible
+    </Text>
+  )}
+</View>
 
           {canManage && !automatic && !(requiresMaintenanceClosure && item.estado === "completada") && (
             <Pressable
@@ -547,7 +577,33 @@ export default function TasksScreen() {
         </View>
 
         <View style={styles.divider} />
+{corrective && (
+  <View style={styles.failureCard}>
+    <View style={styles.infoRow}>
+      <Ionicons
+        name="alert-circle-outline"
+        size={20}
+        color="#B45309"
+      />
 
+      <Text style={styles.failureTitle}>
+        Falla detectada
+      </Text>
+    </View>
+
+    <Text
+      style={styles.failureText}
+      numberOfLines={3}
+    >
+      {item.descripcion || "Falla no registrada"}
+    </Text>
+
+    <Text style={styles.infoText}>
+      Kilometraje al crear la tarea:{" "}
+      {formatKm(item.kilometrajeActual)}
+    </Text>
+  </View>
+)}
         {/* Mantención por kilometraje */}
 
         {mileageTask ? (
@@ -994,6 +1050,33 @@ export default function TasksScreen() {
 }
 
 const styles = StyleSheet.create({
+    correctiveCategory: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B45309",
+    marginTop: 4,
+  },
+
+  failureCard: {
+    backgroundColor: "#FFF7ED",
+    borderRadius: 12,
+    padding: 13,
+    gap: 6,
+    marginBottom: 14,
+  },
+
+  failureTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#B45309",
+    flexShrink: 1,
+  },
+
+  failureText: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: "#475569",
+  },
   completedMaintenanceBlock: { gap: 10, marginBottom: 14 },
   completedMaintenanceSummary: { backgroundColor: "#F0FDF4", borderRadius: 12, padding: 12, gap: 5 },
   completedMaintenanceTitle: { color: "#15803D", fontSize: 14, fontWeight: "700", flexShrink: 1 },

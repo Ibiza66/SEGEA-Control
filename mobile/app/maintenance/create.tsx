@@ -250,8 +250,12 @@ export default function CreateMaintenanceScreen() {
     getToday()
   );
 
-  const [taller, setTaller] = useState("");
-  const [trabajos, setTrabajos] = useState("");
+ const [taller, setTaller] = useState("");
+
+const [fallaDetectada, setFallaDetectada] =
+  useState("");
+
+const [trabajos, setTrabajos] = useState("");
   const [observaciones, setObservaciones] =
     useState("");
 
@@ -398,10 +402,14 @@ export default function CreateMaintenanceScreen() {
   function handleBack() {
     if (savingRef.current || pickingRef.current) return;
     if (
-      taller.trim() ||
-      trabajos.trim() ||
-      documentos.length > 0
-    ) {
+  taller.trim() ||
+  fallaDetectada.trim() ||
+  trabajos.trim() ||
+  observaciones.trim() ||
+  costo.trim() ||
+  numeroFactura.trim() ||
+  documentos.length > 0
+) {
       Alert.alert(
         "Salir del formulario",
         "Los datos ingresados todavía no han sido registrados.",
@@ -462,7 +470,11 @@ export default function CreateMaintenanceScreen() {
         "Debes ingresar el taller o proveedor."
       );
     }
-
+if (!isPreventive && !fallaDetectada.trim()) {
+  throw new Error(
+    "Debes describir la falla que originó la mantención correctiva."
+  );
+}
     if (!trabajos.trim()) {
       throw new Error(
         "Debes describir los trabajos realizados."
@@ -481,26 +493,23 @@ export default function CreateMaintenanceScreen() {
       );
     }
 
-    const nextKm = isPreventive
-      ? Number(proximoKm)
-      : originalCycle.next;
+    let nextKm: number | undefined;
 
-    if (
-      typeof nextKm !== "number" ||
-      !Number.isSafeInteger(nextKm) ||
-      nextKm <= 0 ||
-      (
-        isPreventive &&
-        (
-          !/^\d+$/.test(proximoKm) ||
-          nextKm <= maintenanceKm
-        )
-      )
-    ) {
-      throw new Error(
-        "El kilometraje de próxima mantención no es válido."
-      );
-    }
+if (isPreventive) {
+  const parsedNextKm = Number(proximoKm);
+
+  if (
+    !/^\d+$/.test(proximoKm) ||
+    !Number.isSafeInteger(parsedNextKm) ||
+    parsedNextKm <= maintenanceKm
+  ) {
+    throw new Error(
+      "El kilometraje de próxima mantención debe ser superior al kilometraje de la mantención realizada."
+    );
+  }
+
+  nextKm = parsedNextKm;
+}
 
     let nextDate: Date | null = null;
 
@@ -552,10 +561,11 @@ export default function CreateMaintenanceScreen() {
     return {
       id: maintenanceId,
 
-      vehicleId: vehicle.id,
-      taskId,
-      proyectoId: vehicle.proyectoId,
+     vehicleId: vehicle.id,
+taskId,
+proyectoId: vehicle.proyectoId,
 
+inspectionId: task?.inspectionId,
       patente: vehicle.patente,
       marca: vehicle.marca,
       modelo: vehicle.modelo,
@@ -566,7 +576,12 @@ export default function CreateMaintenanceScreen() {
         maintenanceDate.toISOString(),
 
       taller: taller.trim(),
-      trabajosRealizados: trabajos.trim(),
+
+fallaDetectada: isPreventive
+  ? undefined
+  : fallaDetectada.trim(),
+
+trabajosRealizados: trabajos.trim(),
 
       observaciones:
         observaciones.trim() || undefined,
@@ -574,19 +589,22 @@ export default function CreateMaintenanceScreen() {
       kilometrajeMantencion: maintenanceKm,
 
       kilometrajeUltimaMantencionAnterior:
-        originalCycle.last,
+  isPreventive ? originalCycle.last : undefined,
 
-      kilometrajeProximaMantencionAnterior:
-        originalCycle.next,
+kilometrajeProximaMantencionAnterior:
+  isPreventive ? originalCycle.next : undefined,
 
-      kilometrajeProximaMantencion: nextKm,
+kilometrajeProximaMantencion: nextKm,
 
-      intervaloMantencionKm: isPreventive
-        ? nextKm - maintenanceKm
-        : vehicle.intervaloMantencionKm,
+intervaloMantencionKm:
+  isPreventive && nextKm !== undefined
+    ? nextKm - maintenanceKm
+    : undefined,
 
-      fechaProximaMantencion:
-        nextDate?.toISOString(),
+fechaProximaMantencion:
+  isPreventive
+    ? nextDate?.toISOString()
+    : undefined,
 
       costo: maintenanceCost,
 
@@ -794,50 +812,63 @@ export default function CreateMaintenanceScreen() {
         </View>
       </View>
 
-      {/* Información general */}
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>
-          Información de mantención
-        </Text>
 
-        <Field
-            disabled={locked}
-  label="Fecha de mantención"
-  value={fecha}
-  onChangeText={value =>
-    setFecha(formatDateInput(value))
-  }
-  placeholder="AAAA-MM-DD"
-  numeric
-/>
+{/* Información general */}
+<View style={styles.card}>
+  <Text style={styles.sectionTitle}>
+    Información de mantención
+  </Text>
 
-        <Field
-            disabled={locked}
-          label="Taller o proveedor"
-          value={taller}
-          onChangeText={setTaller}
-          placeholder="Nombre del taller"
-        />
+  <Field
+    disabled={locked}
+    label="Fecha de mantención"
+    value={fecha}
+    onChangeText={value =>
+      setFecha(formatDateInput(value))
+    }
+    placeholder="AAAA-MM-DD"
+    numeric
+  />
 
-        <Field
-            disabled={locked}
-          label="Trabajos realizados"
-          value={trabajos}
-          onChangeText={setTrabajos}
-          placeholder="Describe los trabajos realizados..."
-          multiline
-        />
+  <Field
+    disabled={locked}
+    label="Taller o proveedor"
+    value={taller}
+    onChangeText={setTaller}
+    placeholder="Nombre del taller"
+  />
 
-        <Field
-            disabled={locked}
-          label="Observaciones"
-          value={observaciones}
-          onChangeText={setObservaciones}
-          placeholder="Información adicional..."
-          multiline
-          optional
-        />
-      </View>
+  {!isPreventive && (
+    <Field
+      disabled={locked}
+      label="Falla detectada"
+      value={fallaDetectada}
+      onChangeText={setFallaDetectada}
+      placeholder="Describe la falla o desperfecto detectado..."
+      multiline
+    />
+  )}
+
+  <Field
+    disabled={locked}
+    label="Trabajos realizados"
+    value={trabajos}
+    onChangeText={setTrabajos}
+    placeholder="Describe los trabajos realizados..."
+    multiline
+  />
+
+  <Field
+    disabled={locked}
+    label="Observaciones"
+    value={observaciones}
+    onChangeText={setObservaciones}
+    placeholder="Información adicional..."
+    multiline
+    optional
+  />
+</View>
+
 
       {/* Kilometraje */}
       <View style={styles.card}>

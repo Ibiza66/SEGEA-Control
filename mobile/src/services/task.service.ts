@@ -137,30 +137,228 @@ export function getTasksByVehicleId(vehicleId: string) {
   );
 }
 
+
 export async function addTask(task: Task) {
   return runExclusive(async () => {
+    requireAdministrator();
+
     await restoreTasks();
+    await loadVehicles();
+    await loadMembers();
+
+    const user = requireAdministrator();
+
+    const userName =
+      `${user.nombre} ${user.apellido}`.trim();
+
+    // ==========================================
+    // VALIDACIONES GENERALES
+    // ==========================================
+
+    if (!task.id?.trim()) {
+      throw new Error("El ID de la tarea no es válido.");
+    }
 
     if (getTaskById(task.id)) {
       throw new Error("Ya existe una tarea con este ID.");
     }
 
+    const titulo = task.titulo?.trim();
+    const descripcion = task.descripcion?.trim();
+
+    if (!titulo) {
+      throw new Error("Debes ingresar un título.");
+    }
+
+    if (!descripcion) {
+      throw new Error("Debes ingresar una descripción.");
+    }
+
+    const categoria = task.categoria ?? "general";
+
+    if (
+      categoria !== "general" &&
+      categoria !== "mantencion_correctiva"
+    ) {
+      throw new Error(
+        "La categoría no está habilitada para creación manual."
+      );
+    }
+
+    if (task.origen && task.origen !== "manual") {
+      throw new Error(
+        "Esta función solo permite crear tareas manuales."
+      );
+    }
+
+    if (task.estado !== "pendiente") {
+      throw new Error(
+        "Una nueva tarea debe comenzar en estado pendiente."
+      );
+    }
+
+    if (
+      task.prioridad !== "alta" &&
+      task.prioridad !== "media" &&
+      task.prioridad !== "baja"
+    ) {
+      throw new Error("La prioridad no es válida.");
+    }
+
+    // ==========================================
+    // VALIDACIÓN DE FECHAS
+    // ==========================================
+
+    const now = new Date();
+
+    const fechaLimite = new Date(task.fechaLimite);
+
+    if (!Number.isFinite(fechaLimite.getTime())) {
+      throw new Error("La fecha límite no es válida.");
+    }
+
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+
+    const deadlineDay = new Date(fechaLimite);
+    deadlineDay.setHours(0, 0, 0, 0);
+
+    if (deadlineDay.getTime() < today.getTime()) {
+      throw new Error(
+        "La fecha límite no puede ser anterior a hoy."
+      );
+    }
+
+    // ==========================================
+    // VALIDACIÓN DEL VEHÍCULO
+    // ==========================================
+
+    const vehicle = task.vehicleId
+      ? getVehicleById(task.vehicleId)
+      : undefined;
+
+    if (task.vehicleId && !vehicle) {
+      throw new Error("El vehículo seleccionado no existe.");
+    }
+
+    if (
+      categoria === "mantencion_correctiva" &&
+      !vehicle
+    ) {
+      throw new Error(
+        "Debes seleccionar un vehículo para la mantención correctiva."
+      );
+    }
+
+    // ==========================================
+    // VALIDACIÓN DEL RESPONSABLE
+    // ==========================================
+
+    const responsable = task.responsableId
+      ? getMemberById(task.responsableId)
+      : undefined;
+
+    if (task.responsableId && !responsable) {
+      throw new Error(
+        "El responsable seleccionado no existe."
+      );
+    }
+
+    // ==========================================
+    // HISTORIAL DE CREACIÓN
+    // ==========================================
+
+    const historial: TaskHistory[] = [
+      createHistory(
+        "creacion",
+        categoria === "mantencion_correctiva"
+          ? `Mantención correctiva creada manualmente para el vehículo ${vehicle?.patente}.`
+          : "Tarea general creada manualmente.",
+        user.id,
+        userName
+      ),
+    ];
+
+    if (responsable) {
+      historial.push(
+        createHistory(
+          "asignacion",
+          `Tarea asignada a ${responsable.nombre}.`,
+          user.id,
+          userName,
+          "Por asignar",
+          responsable.nombre
+        )
+      );
+    }
+
+    // ==========================================
+    // CONSTRUIR NUEVA TAREA
+    // ==========================================
+
     const newTask: Task = {
-      ...task,
-      origen: task.origen ?? "manual",
-      categoria: task.categoria ?? "general",
+      id: task.id.trim(),
+
+      titulo,
+      descripcion,
+
+      origen: "manual",
+      categoria,
+
+      estado: "pendiente",
+      prioridad: task.prioridad,
+
+      fechaCreacion: now,
+      fechaLimite,
+      fechaActualizacion: now.toISOString(),
+
+      vehicleId: vehicle?.id,
+      proyectoId: vehicle?.proyectoId,
+
+      asignadoA:
+        responsable?.nombre ?? "Por asignar",
+
+      responsableId: responsable?.id,
+      responsableNombre: responsable?.nombre,
+      responsableCargo: responsable?.cargo,
+
+      fechaAsignacion: responsable
+        ? now.toISOString()
+        : undefined,
+
+      asignadoPorId: responsable
+        ? user.id
+        : undefined,
+
+      asignadoPorNombre: responsable
+        ? userName
+        : undefined,
+
+      kilometrajeActual: vehicle?.kilometraje,
+
+      historial,
     };
+
+    // ==========================================
+    // GUARDADO PERSISTENTE
+    // ==========================================
 
     tasks.push(newTask);
 
     try {
       await saveTasks();
+
+      return newTask;
     } catch (error) {
       tasks.pop();
+
       throw error;
     }
   });
 }
+
+
+
 
 
 export async function updateTask(task: Task) {
@@ -776,6 +974,19 @@ export async function completeMaintenanceTask(
     }
     const vehicle = getVehicleById(task.vehicleId);
     if (!vehicle) throw new Error("Vehículo no encontrado.");
+    // Comprobar que el kilometraje de la reparación
+// ya esté reflejado en el vehículo.
+if (
+  maintenance.tipo === "correctiva" &&
+  (
+    !Number.isSafeInteger(vehicle.kilometraje) ||
+    vehicle.kilometraje < maintenance.kilometrajeMantencion
+  )
+) {
+  throw new Error(
+    "El kilometraje del vehículo todavía no se ha actualizado."
+  );
+}
     if (maintenance.tipo === "preventiva" && (
       vehicle.ultimaMantencionId !== maintenance.id ||
       vehicle.kilometrajeUltimaMantencion !== maintenance.kilometrajeMantencion ||

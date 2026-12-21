@@ -131,9 +131,9 @@ const [inspectionError, setInspectionError] =
           await loadMaintenances();
           const currentUser = getCurrentUser();
           if (active && currentUser?.activo && currentUser.rol === "administrador") {
-            setMaintenanceHistory([...getMaintenancesByVehicleId(id)].sort(
-              (a, b) => Date.parse(b.fechaMantencion) - Date.parse(a.fechaMantencion)
-            ));
+            setMaintenanceHistory(
+  getMaintenancesByVehicleId(id)
+);
           }
         } catch (error) {
           console.error("Error al cargar mantenciones:", error);
@@ -363,9 +363,28 @@ const [inspectionError, setInspectionError] =
                   })}
                 >
                   <View style={styles.historyHeader}>
-                    <View style={styles.historyIcon}>
-                      <Ionicons name="construct-outline" size={24} color={Theme.colors.primary} />
-                    </View>
+                    <View
+  style={[
+    styles.historyIcon,
+    record.tipo === "correctiva" && {
+      backgroundColor: "#FFF3E0",
+    },
+  ]}
+>
+  <Ionicons
+    name={
+      record.tipo === "preventiva"
+        ? "construct-outline"
+        : "build-outline"
+    }
+    size={24}
+    color={
+      record.tipo === "preventiva"
+        ? Theme.colors.primary
+        : Theme.colors.warning
+    }
+  />
+</View>
                     <View style={styles.historyHeading}>
                       <Text style={styles.itemValue}>
                         {record.tipo === "preventiva" ? "Mantención preventiva" : "Mantención correctiva"}
@@ -386,10 +405,45 @@ const [inspectionError, setInspectionError] =
                       </View>
                     )}
                   </View>
-                  <View style={styles.historyMeta}>
-                    <Ionicons name="business-outline" size={20} color={Theme.colors.primary} />
-                    <Text style={[styles.observation, styles.historyHeading]}>{record.taller}</Text>
-                  </View>
+
+{record.tipo === "correctiva" && (
+  <View style={styles.historyMeta}>
+    <Ionicons
+      name="alert-circle-outline"
+      size={20}
+      color={Theme.colors.warning}
+    />
+
+    <Text
+      style={[
+        styles.observation,
+        styles.historyHeading,
+      ]}
+      numberOfLines={2}
+    >
+      {record.fallaDetectada ||
+        "Falla no registrada"}
+    </Text>
+  </View>
+)}
+
+<View style={styles.historyMeta}>
+  <Ionicons
+    name="business-outline"
+    size={20}
+    color={Theme.colors.primary}
+  />
+
+  <Text
+    style={[
+      styles.observation,
+      styles.historyHeading,
+    ]}
+  >
+    {record.taller}
+  </Text>
+</View>
+
                   <View style={styles.historyMeta}>
                     <Ionicons name="attach-outline" size={20} color={Theme.colors.primary} />
                     <Text style={[styles.observation, styles.historyHeading]}>

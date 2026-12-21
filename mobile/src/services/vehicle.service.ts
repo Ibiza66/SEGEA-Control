@@ -446,11 +446,112 @@ export async function applyVehicleMaintenance(
       return vehicle;
     }
 
-    // Las mantenciones correctivas no reinician
-    // automáticamente el ciclo preventivo.
-    if (maintenance.tipo === "correctiva") {
-      return vehicle;
+
+// Las mantenciones correctivas pueden actualizar
+// el kilometraje sin modificar el ciclo preventivo.
+if (maintenance.tipo === "correctiva") {
+  const maintenanceKm =
+    maintenance.kilometrajeMantencion;
+
+  if (
+    !Number.isSafeInteger(maintenanceKm) ||
+    maintenanceKm < 0
+  ) {
+    throw new Error(
+      "El kilometraje de mantención no es válido."
+    );
+  }
+
+  if (
+    !Number.isSafeInteger(vehicle.kilometraje) ||
+    vehicle.kilometraje < 0
+  ) {
+    throw new Error(
+      "El kilometraje actual del vehículo no es válido."
+    );
+  }
+
+  const maintenanceDate = Date.parse(
+    maintenance.fechaMantencion
+  );
+
+  if (
+    !Number.isFinite(maintenanceDate) ||
+    maintenanceDate > Date.now()
+  ) {
+    throw new Error(
+      "La fecha de mantención no es válida."
+    );
+  }
+
+  // Una reparación histórica no debe reducir
+  // el kilometraje actual del vehículo.
+  if (maintenanceKm <= vehicle.kilometraje) {
+    return vehicle;
+  }
+
+  // Comprobar la cronología por día calendario.
+  const previousMileageDate = Date.parse(
+    vehicle.fechaActualizacionKilometraje ?? ""
+  );
+
+  if (Number.isFinite(previousMileageDate)) {
+    const previousDay = new Date(
+      previousMileageDate
+    );
+
+    previousDay.setHours(0, 0, 0, 0);
+
+    const maintenanceDay = new Date(
+      maintenanceDate
+    );
+
+    maintenanceDay.setHours(0, 0, 0, 0);
+
+    if (
+      maintenanceDay.getTime() <
+      previousDay.getTime()
+    ) {
+      throw new Error(
+        "El kilometraje informado no coincide con la cronología de los registros."
+      );
     }
+  }
+
+  const userName =
+    `${user.nombre} ${user.apellido}`.trim();
+
+  const updatedVehicle: Vehicle = {
+    ...vehicle,
+
+    kilometraje: maintenanceKm,
+
+    fechaActualizacionKilometraje:
+      maintenance.fechaRegistro,
+
+    kilometrajeActualizadoPorId:
+      maintenance.registradoPorId,
+
+    kilometrajeActualizadoPorNombre:
+      maintenance.registradoPorNombre || userName,
+
+    ultimaInspeccionKilometrajeId:
+      undefined,
+  };
+
+  vehicles[index] = updatedVehicle;
+
+  try {
+    await saveVehicles();
+
+    return updatedVehicle;
+  } catch (error) {
+    vehicles[index] = vehicle;
+
+    throw error;
+  }
+}
+
 
     if (maintenance.tipo !== "preventiva") {
       throw new Error(
@@ -464,11 +565,12 @@ export async function applyVehicleMaintenance(
     const nextKm =
       maintenance.kilometrajeProximaMantencion;
 
-    // Validar kilometraje de mantención
-    if (
-      !Number.isSafeInteger(maintenanceKm) ||
-      maintenanceKm < 0
-    ) {
+    // Validar próximo kilometraje
+if (
+  typeof nextKm !== "number" ||
+  !Number.isSafeInteger(nextKm) ||
+  nextKm <= maintenanceKm
+) {
       throw new Error(
         "El kilometraje de mantención no es válido."
       );

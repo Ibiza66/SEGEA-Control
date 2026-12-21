@@ -63,11 +63,20 @@ export async function loadMaintenances() {
 // ==========================================
 
 export function getMaintenances(): Maintenance[] {
-  return [...maintenances].sort(
-    (a, b) =>
-      new Date(b.fechaMantencion).getTime() -
-      new Date(a.fechaMantencion).getTime()
-  );
+  return [...maintenances].sort((a, b) => {
+    const dateDifference =
+      Date.parse(b.fechaMantencion) -
+      Date.parse(a.fechaMantencion);
+
+    if (dateDifference !== 0) {
+      return dateDifference;
+    }
+
+    return (
+      Date.parse(b.fechaRegistro) -
+      Date.parse(a.fechaRegistro)
+    );
+  });
 }
 
 export function getMaintenanceById(
@@ -168,11 +177,14 @@ export function validateMaintenance(
     );
   }
 
+  if (maintenance.tipo === "preventiva") {
+  const nextKm =
+    maintenance.kilometrajeProximaMantencion;
+
   if (
-    !Number.isSafeInteger(
-      maintenance.kilometrajeProximaMantencion
-    ) ||
-    maintenance.kilometrajeProximaMantencion <= 0
+    typeof nextKm !== "number" ||
+    !Number.isSafeInteger(nextKm) ||
+    nextKm <= 0
   ) {
     throw new Error(
       "El kilometraje de próxima mantención no es válido."
@@ -180,17 +192,35 @@ export function validateMaintenance(
   }
 
   if (
-    maintenance.tipo === "preventiva" &&
-    maintenance.kilometrajeProximaMantencion <=
-      maintenance.kilometrajeMantencion
+    nextKm <= maintenance.kilometrajeMantencion
   ) {
     throw new Error(
       "La próxima mantención debe tener un kilometraje superior al de la mantención realizada."
     );
   }
+}
+
+if (maintenance.tipo === "correctiva") {
+  if (!maintenance.fallaDetectada?.trim()) {
+    throw new Error(
+      "Debes describir la falla que originó la mantención correctiva."
+    );
+  }
 
   if (
-    maintenance.intervaloMantencionKm !== undefined &&
+    maintenance.kilometrajeProximaMantencion !== undefined ||
+    maintenance.intervaloMantencionKm !== undefined ||
+    maintenance.fechaProximaMantencion !== undefined
+  ) {
+    throw new Error(
+      "Una mantención correctiva no debe definir un nuevo ciclo preventivo."
+    );
+  }
+}
+
+  if (
+  maintenance.tipo === "preventiva" &&
+  maintenance.intervaloMantencionKm !== undefined &&
     (
       !Number.isSafeInteger(
         maintenance.intervaloMantencionKm
@@ -284,6 +314,10 @@ export async function addMaintenance(
       ...maintenance,
 
       taller: maintenance.taller.trim(),
+      fallaDetectada:
+  maintenance.tipo === "correctiva"
+    ? maintenance.fallaDetectada?.trim()
+    : undefined,
 
       trabajosRealizados:
         maintenance.trabajosRealizados.trim(),
