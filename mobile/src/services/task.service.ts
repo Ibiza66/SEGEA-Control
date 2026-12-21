@@ -8,6 +8,18 @@ import { loadMaintenances, getMaintenanceById } from "./maintenance.service";
 import { maintenanceDocumentExists } from "./maintenanceDocument.service";
 import { loadMembers, getMemberById } from "./member.service";
 import { getCurrentUser } from "./auth.service";
+import {
+  loadInspections,
+  getInspectionById,
+} from "./inspection.service";
+
+import {
+  evaluateCorrectiveIncidents,
+} from "./correctiveMaintenance.service";
+
+import {
+  generateCorrectiveTasks,
+} from "./correctiveTaskGenerator";
 
 const STORAGE_KEY = "tasks";
 
@@ -442,10 +454,32 @@ if (
 // ==========================================
 
 export async function syncVehicleMaintenanceTask(
-  vehicle: Vehicle
+  vehicleOrId: Vehicle | string
 ): Promise<Task | null> {
+  const vehicleId =
+    typeof vehicleOrId === "string"
+      ? vehicleOrId
+      : vehicleOrId.id;
+
+  if (!vehicleId?.trim()) {
+    throw new Error(
+      "El identificador del vehículo no es válido."
+    );
+  }
+
   return runExclusive(async () => {
     await restoreTasks();
+    await loadVehicles();
+
+    // Utilizar siempre el vehículo actualizado
+    // desde el almacenamiento.
+    const vehicle = getVehicleById(vehicleId);
+
+    if (!vehicle) {
+      throw new Error(
+        "El vehículo asociado a la mantención no existe."
+      );
+    }
 
     const maintenance = getMaintenanceInfo(vehicle);
 
@@ -529,9 +563,27 @@ export async function syncVehicleMaintenanceTask(
     ].join("\n");
 
     // Mantener el ID original y actualizar el objetivo del ciclo abierto.
-    if (existingTask) {
-      const history = [...(existingTask.historial ?? [])];
-      if (existingTask.kilometrajeObjetivo !== target) {
+if (existingTask) {
+  // Evitar escrituras si la tarea ya está
+  // sincronizada con el vehículo actual.
+  const alreadySynchronized =
+    duplicates.length === 0 &&
+    existingTask.claveAutomatica === automaticKey &&
+    existingTask.descripcion === description &&
+    existingTask.prioridad === priority &&
+    existingTask.kilometrajeActual ===
+      vehicle.kilometraje &&
+    existingTask.kilometrajeObjetivo === target &&
+    existingTask.kilometrosRestantes ===
+      Math.max(0, target - vehicle.kilometraje);
+
+  if (alreadySynchronized) {
+    return existingTask;
+  }
+
+  const history = [...(existingTask.historial ?? [])];
+
+if (existingTask.kilometrajeObjetivo !== target) {
         history.push(createHistory(
           "actualizacion_automatica",
           "Kilometraje objetivo actualizado por cambio del plan de mantención.",
@@ -639,6 +691,188 @@ historial: [
       return newTask;
     } catch (error) {
       tasks.pop();
+      throw error;
+    }
+  });
+}
+
+// ==========================================
+// TAREAS AUTOMÁTICAS CORRECTIVAS
+// ==========================================
+
+export async function syncInspectionCorrectiveTasks(
+  inspectionId: string
+) {
+  // Capturar la sesión antes de entrar en la cola.
+  const initialUser = getCurrentUser();
+
+  if (
+    !initialUser?.activo ||
+    (
+      initialUser.rol !== "trabajador" &&
+      initialUser.rol !== "administrador"
+    )
+  ) {
+    throw new Error(
+      "No tienes permisos para sincronizar tareas correctivas."
+    );
+  }
+
+  const normalizedId = inspectionId?.trim();
+
+  if (!normalizedId) {
+    throw new Error(
+      "El identificador de la inspección no es válido."
+    );
+  }
+
+  return runExclusive(async () => {
+    const queuedUser = getCurrentUser();
+
+    if (
+      !queuedUser?.activo ||
+      queuedUser.id !== initialUser.id ||
+      queuedUser.rol !== initialUser.rol
+    ) {
+      throw new Error(
+        "La sesión cambió antes de iniciar la sincronización."
+      );
+    }
+
+    // ==========================================
+    // RECUPERAR DATOS PERSISTIDOS
+    // ==========================================
+    await restoreTasks();
+    await loadInspections();
+    await loadVehicles();
+
+    // Verificar que la sesión no haya cambiado
+    // durante las operaciones asíncronas.
+
+    const user = getCurrentUser();
+
+    if (
+      !user?.activo ||
+      user.id !== initialUser.id ||
+      user.rol !== initialUser.rol
+    ) {
+      throw new Error(
+        "La sesión cambió durante la sincronización."
+      );
+    }
+
+    // ==========================================
+    // VALIDAR INSPECCIÓN
+    // ==========================================
+
+    const inspection = getInspectionById(
+      normalizedId
+    );
+
+    if (!inspection) {
+      throw new Error(
+        "La inspección no existe en el almacenamiento."
+      );
+    }
+
+    if (inspection.origen !== "check-in") {
+      throw new Error(
+        "Solo se pueden sincronizar inspecciones de Check-in."
+      );
+    }
+
+    if (
+      user.rol === "trabajador" &&
+      inspection.trabajadorId !== user.id
+    ) {
+      throw new Error(
+        "No puedes sincronizar inspecciones de otro trabajador."
+      );
+    }
+
+    // ==========================================
+    // VALIDAR VEHÍCULO
+    // ==========================================
+
+    const vehicle = getVehicleById(
+      inspection.vehicleId
+    );
+
+    if (!vehicle) {
+      throw new Error(
+        "El vehículo asociado a la inspección no existe."
+      );
+    }
+
+    // ==========================================
+    // EVALUAR INCIDENCIAS CORRECTIVAS
+    // ==========================================
+
+    const incidents = evaluateCorrectiveIncidents(
+      inspection
+    );
+
+    // ==========================================
+    // GENERAR O ACTUALIZAR TAREAS
+    // ==========================================
+
+    const result = generateCorrectiveTasks(
+      tasks,
+      incidents,
+      vehicle
+    );
+
+    const summary = {
+      inspectionId: inspection.id,
+      vehicleId: vehicle.id,
+
+      incidencias: incidents.length,
+
+      creadas: result.created.length,
+      actualizadas: result.updated.length,
+      omitidas: result.skipped,
+
+      taskIds: Array.from(
+        new Set([
+          ...result.created.map(task => task.id),
+          ...result.updated.map(task => task.id),
+        ])
+      ),
+    };
+
+    // Si no existen cambios, evitar escrituras
+    // innecesarias en el almacenamiento.
+
+    if (
+      result.created.length === 0 &&
+      result.updated.length === 0
+    ) {
+      return summary;
+    }
+
+    // ==========================================
+    // PERSISTENCIA Y REVERSIÓN ANTE ERRORES
+    // ==========================================
+
+    const previousTasks = [...tasks];
+
+    tasks.splice(
+      0,
+      tasks.length,
+      ...result.tasks
+    );
+
+    try {
+      await saveTasks();
+
+      return summary;
+    } catch (error) {
+      tasks.splice(
+        0,
+        tasks.length,
+        ...previousTasks
+      );
+
       throw error;
     }
   });

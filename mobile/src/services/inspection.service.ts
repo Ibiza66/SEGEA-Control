@@ -1,4 +1,3 @@
-
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { inspections } from "../data/inspections";
@@ -17,6 +16,15 @@ import {
   getVehicleInspections,
 } from "./vehicleInspection.service";
 
+import { getCurrentUser } from "./auth.service";
+
+import {
+  validateInspectionWorkflowInput,
+} from "./inspectionWorkflowValidation.service";
+import {
+  readPendingInspectionWorkflow,
+} from "./inspectionWorkflowStorage.service";
+
 const STORAGE_KEY = "inspections";
 const MIGRATION_KEY = "inspections_migration_v1";
 const BACKUP_KEY = "vehicleInspections_backup_v1";
@@ -28,7 +36,243 @@ interface EvaluationResult {
   motivos: string[];
 }
 
-// Guardar inspecciones
+export interface InspectionPersistenceResult {
+  inspection: Inspection;
+  resultado: "creada" | "ya_registrada";
+}
+
+// ==========================================
+// CONTROL DE CONCURRENCIA
+// ==========================================
+
+let operationQueue: Promise<void> =
+  Promise.resolve();
+
+function runExclusive<T>(
+  operation: () => Promise<T>
+): Promise<T> {
+  const result = operationQueue.then(operation);
+
+  operationQueue = result.then(
+    () => undefined,
+    () => undefined
+  );
+
+  return result;
+}
+
+// ==========================================
+// FUNCIONES AUXILIARES
+// ==========================================
+
+function cloneInspection(
+  inspection: Inspection
+): Inspection {
+  return JSON.parse(
+    JSON.stringify(inspection)
+  );
+}
+
+function normalizeForComparison(
+  value: unknown
+): unknown {
+  if (Array.isArray(value)) {
+    return value.map(normalizeForComparison);
+  }
+
+  if (value !== null && typeof value === "object") {
+    const source =
+      value as Record<string, unknown>;
+
+    const normalized: Record<string, unknown> =
+      {};
+
+    for (const key of Object.keys(source).sort()) {
+      if (source[key] !== undefined) {
+        normalized[key] =
+          normalizeForComparison(source[key]);
+      }
+    }
+
+    return normalized;
+  }
+
+  return value;
+}
+
+function sameData(
+  first: unknown,
+  second: unknown
+): boolean {
+  return (
+    JSON.stringify(normalizeForComparison(first)) ===
+    JSON.stringify(normalizeForComparison(second))
+  );
+}
+
+// Datos originales que no deben modificarse
+// durante una revisión posterior.
+function getOriginalInspectionData(
+  inspection: Inspection
+) {
+  return {
+    id: inspection.id,
+    vehicleId: inspection.vehicleId,
+
+    trabajadorId: inspection.trabajadorId,
+    trabajadorNombre: inspection.trabajadorNombre,
+    trabajadorRut: inspection.trabajadorRut,
+
+    proyectoId: inspection.proyectoId,
+    proyectoNombre: inspection.proyectoNombre,
+
+    fecha: inspection.fecha,
+
+    kilometrajeActual:
+      inspection.kilometrajeActual,
+
+    kilometrajeAnterior:
+      inspection.kilometrajeAnterior,
+
+    kilometrajeProximaMantencion:
+      inspection.kilometrajeProximaMantencion,
+
+    observaciones: inspection.observaciones,
+
+    checklist: inspection.checklist,
+    fotos: inspection.fotos,
+
+    versionChecklist:
+      inspection.versionChecklist,
+
+    origen: inspection.origen,
+    legacyId: inspection.legacyId,
+  };
+}
+
+function sameOriginalInspection(
+  first: Inspection,
+  second: Inspection
+): boolean {
+  return sameData(
+    getOriginalInspectionData(first),
+    getOriginalInspectionData(second)
+  );
+}
+
+function requireWorker() {
+  const user = getCurrentUser();
+
+  if (
+    !user?.activo ||
+    user.rol !== "trabajador"
+  ) {
+    throw new Error(
+      "Solo un trabajador activo puede registrar una inspección."
+    );
+  }
+
+  return user;
+}
+
+function requirePersistencePermission(
+  inspection: Inspection
+) {
+  const user = getCurrentUser();
+
+  if (!user?.activo) {
+    throw new Error(
+      "Debes iniciar sesión para guardar una inspección."
+    );
+  }
+
+  if (user.rol === "administrador") {
+    return user;
+  }
+
+  if (
+    user.rol === "trabajador" &&
+    user.id === inspection.trabajadorId
+  ) {
+    return user;
+  }
+
+  throw new Error(
+    "No tienes permisos para guardar esta inspección."
+  );
+}
+
+async function requireMatchingPendingWorkflow(
+  inspection: Inspection
+): Promise<void> {
+  const pending =
+    await readPendingInspectionWorkflow();
+
+  if (!pending) {
+    throw new Error(
+      "No existe una operación pendiente para guardar esta inspección."
+    );
+  }
+
+  if (
+    pending.inspection.id !== inspection.id
+  ) {
+    throw new Error(
+      "La inspección no coincide con la operación pendiente."
+    );
+  }
+
+  if (
+    pending.iniciadoPorId !==
+      inspection.trabajadorId ||
+    pending.iniciadoPorNombre !==
+      inspection.trabajadorNombre
+  ) {
+    throw new Error(
+      "La autoría no coincide con la operación pendiente."
+    );
+  }
+
+  if (
+    !sameOriginalInspection(
+      pending.inspection,
+      inspection
+    )
+  ) {
+    throw new Error(
+      "Los datos originales no coinciden con la inspección pendiente."
+    );
+  }
+
+  if (pending.intentos < 1) {
+    throw new Error(
+      "La operación pendiente aún no ha iniciado su ejecución."
+    );
+  }
+}
+
+function requireReviewer() {
+  const user = getCurrentUser();
+
+  if (
+    !user?.activo ||
+    (
+      user.rol !== "inspector" &&
+      user.rol !== "administrador"
+    )
+  ) {
+    throw new Error(
+      "No tienes permisos para revisar inspecciones."
+    );
+  }
+
+  return user;
+}
+
+// ==========================================
+// ALMACENAMIENTO
+// ==========================================
+
 async function saveInspections() {
   await AsyncStorage.setItem(
     STORAGE_KEY,
@@ -36,7 +280,10 @@ async function saveInspections() {
   );
 }
 
-// Evaluar automáticamente un checklist
+// ==========================================
+// EVALUACIÓN AUTOMÁTICA
+// ==========================================
+
 export function evaluateChecklist(
   checklist: ChecklistResult[]
 ): EvaluationResult {
@@ -47,18 +294,23 @@ export function evaluateChecklist(
   if (!checklist || checklist.length === 0) {
     return {
       resultado: "Por evaluar",
-      motivos: ["El checklist no contiene respuestas."],
+      motivos: [
+        "El checklist no contiene respuestas.",
+      ],
     };
   }
 
   for (const item of checklist) {
     const condicion = item.condicion;
-    const criticidad = item.criticidad ?? "Por definir";
+
+    const criticidad =
+      item.criticidad ?? "Por definir";
 
     if (!condicion) {
       motivosEvaluacion.push(
         `${item.item}: condición no registrada.`
       );
+
       continue;
     }
 
@@ -113,7 +365,6 @@ export function evaluateChecklist(
     }
   }
 
-  // Las fallas críticas tienen prioridad
   if (motivosRechazo.length > 0) {
     return {
       resultado: "Rechazada",
@@ -125,7 +376,6 @@ export function evaluateChecklist(
     };
   }
 
-  // No aprobar si existen condiciones sin resolver
   if (motivosEvaluacion.length > 0) {
     return {
       resultado: "Por evaluar",
@@ -136,7 +386,6 @@ export function evaluateChecklist(
     };
   }
 
-  // Resultado con observaciones no críticas
   if (motivosObservacion.length > 0) {
     return {
       resultado: "Con observaciones",
@@ -144,7 +393,6 @@ export function evaluateChecklist(
     };
   }
 
-  // Reglas definitivas todavía no validadas por SEGEA
   return {
     resultado: "Por evaluar",
     motivos: [
@@ -153,22 +401,18 @@ export function evaluateChecklist(
   };
 }
 
-// Obtener resultado automático registrado
 export function getInspectionResult(
   inspection: Inspection
 ): InspectionResult {
-  return inspection.resultadoAutomatico ?? "Por evaluar";
+  return (
+    inspection.resultadoAutomatico ??
+    "Por evaluar"
+  );
 }
 
-// Obtener estado de revisión
 export function getReviewStatus(
   inspection: Inspection
 ): InspectionReviewStatus {
-  if (inspection.estadoRevision) {
-    return inspection.estadoRevision;
-  }
-
-  // Compatibilidad con revisiones anteriores identificadas
   if (
     inspection.fechaRevision &&
     inspection.inspectorId
@@ -176,10 +420,12 @@ export function getReviewStatus(
     return "Revisada";
   }
 
-  return "Pendiente";
+  return (
+    inspection.estadoRevision ??
+    "Pendiente"
+  );
 }
 
-// Preparar una nueva inspección
 function prepareNewInspection(
   inspection: Inspection
 ): Inspection {
@@ -190,18 +436,33 @@ function prepareNewInspection(
   return {
     ...inspection,
 
-    resultadoAutomatico: evaluation.resultado,
-    motivosResultado: evaluation.motivos,
+    resultadoAutomatico:
+      evaluation.resultado,
+
+    motivosResultado:
+      evaluation.motivos,
 
     estadoRevision: "Pendiente",
+
     versionReglas: RULES_VERSION,
 
-    // Mantener compatibilidad con las pantallas actuales
     estado: "Pendiente",
+
+    inspector: "",
+    inspectorId: undefined,
+    inspectorNombre: undefined,
+    inspectorRut: undefined,
+
+    fechaRevision: undefined,
+    observacionesRevision: undefined,
+    motivoRechazo: undefined,
   };
 }
 
-// Convertir una inspección antigua
+// ==========================================
+// MIGRACIÓN DE INSPECCIONES ANTIGUAS
+// ==========================================
+
 function convertLegacyInspection(
   legacy: VehicleInspection
 ): Inspection {
@@ -213,25 +474,27 @@ function convertLegacyInspection(
     fecha: legacy.fecha,
     estado: legacy.estado,
 
-    // No asumir resultados automáticos históricos
     resultadoAutomatico: "Por evaluar",
 
-    observaciones: legacy.observaciones ?? "",
+    observaciones:
+      legacy.observaciones ?? "",
+
     fotos: legacy.fotos ?? [],
 
-    checklist: (legacy.checklist ?? []).map((item) => ({
-      item: item.descripcion,
-      cumple: null,
-      observacion: "",
-      realizadoOriginal: item.realizado,
-    })),
+    checklist: (legacy.checklist ?? []).map(
+      (item) => ({
+        item: item.descripcion,
+        cumple: null,
+        observacion: "",
+        realizadoOriginal: item.realizado,
+      })
+    ),
 
     origen: "legacy",
     legacyId: legacy.id,
   };
 }
 
-// Migrar inspecciones antiguas
 async function migrateLegacyInspections() {
   const migrated = await AsyncStorage.getItem(
     MIGRATION_KEY
@@ -243,19 +506,22 @@ async function migrateLegacyInspections() {
 
   await loadVehicleInspections();
 
-  const legacyInspections = getVehicleInspections();
+  const legacyInspections =
+    getVehicleInspections();
 
-  const existingBackup = await AsyncStorage.getItem(
-    BACKUP_KEY
-  );
+  const existingBackup =
+    await AsyncStorage.getItem(BACKUP_KEY);
 
-  // Crear respaldo antes de migrar
   if (existingBackup === null) {
     await AsyncStorage.setItem(
       BACKUP_KEY,
       JSON.stringify(legacyInspections)
     );
   }
+
+  const previousInspections = [
+    ...inspections,
+  ];
 
   for (const legacy of legacyInspections) {
     const alreadyExists = inspections.some(
@@ -271,7 +537,17 @@ async function migrateLegacyInspections() {
     }
   }
 
-  await saveInspections();
+  try {
+    await saveInspections();
+  } catch (error) {
+    inspections.splice(
+      0,
+      inspections.length,
+      ...previousInspections
+    );
+
+    throw error;
+  }
 
   await AsyncStorage.setItem(
     MIGRATION_KEY,
@@ -279,8 +555,13 @@ async function migrateLegacyInspections() {
   );
 }
 
-// Cargar inspecciones
-export async function loadInspections() {
+// ==========================================
+// CARGA DE INSPECCIONES
+// ==========================================
+
+// Función interna sin cola.
+// Solo se invoca desde operaciones serializadas.
+async function restoreInspections() {
   const data = await AsyncStorage.getItem(
     STORAGE_KEY
   );
@@ -294,8 +575,11 @@ export async function loadInspections() {
       );
     }
 
-    inspections.length = 0;
-    inspections.push(...parsed);
+    inspections.splice(
+      0,
+      inspections.length,
+      ...parsed
+    );
   } else {
     await saveInspections();
   }
@@ -303,29 +587,38 @@ export async function loadInspections() {
   await migrateLegacyInspections();
 }
 
-// Obtener todas las inspecciones
+export async function loadInspections() {
+  return runExclusive(async () => {
+    await restoreInspections();
+  });
+}
+
+// ==========================================
+// CONSULTAS
+// ==========================================
+
 export function getInspections() {
   return inspections;
 }
 
-// Buscar inspección por ID
-export function getInspectionById(id: string) {
+export function getInspectionById(
+  id: string
+) {
   return inspections.find(
     (inspection) => inspection.id === id
   );
 }
 
-// Obtener inspecciones de un vehículo
 export function getInspectionsByVehicleId(
   vehicleId: string
 ) {
   return inspections.filter(
     (inspection) =>
-      String(inspection.vehicleId) === String(vehicleId)
+      String(inspection.vehicleId) ===
+      String(vehicleId)
   );
 }
 
-// Obtener inspecciones de un trabajador
 export function getInspectionsByWorkerId(
   trabajadorId: string
 ) {
@@ -335,48 +628,45 @@ export function getInspectionsByWorkerId(
   );
 }
 
-// Obtener inspecciones pendientes de revisión
 export function getPendingInspections() {
   return inspections.filter(
     (inspection) =>
-      getReviewStatus(inspection) === "Pendiente"
+      getReviewStatus(inspection) ===
+      "Pendiente"
   );
 }
 
-// Obtener inspecciones según resultado automático
 export function getInspectionsByResult(
   resultado: InspectionResult
 ) {
   return inspections.filter(
     (inspection) =>
-      getInspectionResult(inspection) === resultado
+      getInspectionResult(inspection) ===
+      resultado
   );
 }
 
-// Agregar inspección
-export async function addInspection(
+// ==========================================
+// PERSISTENCIA INTERNA
+// ==========================================
+
+async function insertInspection(
   inspection: Inspection
-) {
-  const alreadyExists = inspections.some(
-    (item) => item.id === inspection.id
-  );
-
-  if (alreadyExists) {
-    throw new Error(
-      "Ya existe una inspección con este identificador."
+): Promise<Inspection> {
+  const newInspection =
+    prepareNewInspection(
+      cloneInspection(inspection)
     );
-  }
-
-  const newInspection = prepareNewInspection(
-    inspection
-  );
 
   inspections.push(newInspection);
 
   try {
     await saveInspections();
+
+    return cloneInspection(newInspection);
   } catch (error) {
-    const index = inspections.indexOf(newInspection);
+    const index =
+      inspections.indexOf(newInspection);
 
     if (index !== -1) {
       inspections.splice(index, 1);
@@ -386,55 +676,404 @@ export async function addInspection(
   }
 }
 
-// Actualizar inspección
+// ==========================================
+// REGISTRO COMPATIBLE CON CHECK-IN ACTUAL
+// ==========================================
+
+export async function addInspection(
+  inspection: Inspection
+) {
+  const initialUser = requireWorker();
+
+  const snapshot =
+    cloneInspection(inspection);
+
+  return runExclusive(async () => {
+    await restoreInspections();
+
+    const user = requireWorker();
+
+    if (user.id !== initialUser.id) {
+      throw new Error(
+        "La sesión cambió durante el registro."
+      );
+    }
+
+    validateInspectionWorkflowInput(
+      snapshot
+    );
+
+    if (
+      snapshot.trabajadorId !== user.id
+    ) {
+      throw new Error(
+        "No puedes registrar inspecciones de otro trabajador."
+      );
+    }
+
+    const workerName =
+      `${user.nombre} ${user.apellido}`.trim();
+
+    if (
+      snapshot.trabajadorNombre !==
+      workerName
+    ) {
+      throw new Error(
+        "El nombre del trabajador no coincide con la sesión."
+      );
+    }
+
+    if (getInspectionById(snapshot.id)) {
+      throw new Error(
+        "Ya existe una inspección con este identificador."
+      );
+    }
+
+    await insertInspection(snapshot);
+  });
+}
+
+// ==========================================
+// PERSISTENCIA IDEMPOTENTE DEL COORDINADOR
+// ==========================================
+
+export async function persistWorkflowInspection(
+  inspection: Inspection
+): Promise<InspectionPersistenceResult> {
+  const snapshot =
+    cloneInspection(inspection);
+
+  const initialUser =
+    requirePersistencePermission(snapshot);
+
+  const initialUserId =
+    initialUser.id;
+
+  const initialUserRole =
+    initialUser.rol;
+
+  return runExclusive(async () => {
+
+    // ========================================
+    // 1. VERIFICAR SESIÓN Y PERMISOS
+    // ========================================
+
+    function verifyPersistenceSession() {
+      const user = getCurrentUser();
+
+      if (
+        !user?.activo ||
+        user.id !== initialUserId ||
+        user.rol !== initialUserRole
+      ) {
+        throw new Error(
+          "La sesión cambió durante la persistencia."
+        );
+      }
+
+      return requirePersistencePermission(
+        snapshot
+      );
+    }
+
+    verifyPersistenceSession();
+
+    // ========================================
+    // 2. VALIDAR DATOS DE LA INSPECCIÓN
+    // ========================================
+
+    validateInspectionWorkflowInput(
+      snapshot
+    );
+
+    // ========================================
+    // 3. VALIDAR OPERACIÓN PENDIENTE
+    // ========================================
+
+    await requireMatchingPendingWorkflow(
+      snapshot
+    );
+
+    verifyPersistenceSession();
+
+    // ========================================
+    // 4. RESTAURAR INSPECCIONES
+    // ========================================
+
+    await restoreInspections();
+
+    verifyPersistenceSession();
+
+    // Confirmar nuevamente el marcador
+    // después de cargar el almacenamiento.
+
+    await requireMatchingPendingWorkflow(
+      snapshot
+    );
+
+    const user =
+      verifyPersistenceSession();
+
+    // ========================================
+    // 5. COMPROBAR REGISTRO EXISTENTE
+    // ========================================
+
+    const existing =
+      getInspectionById(snapshot.id);
+
+    if (existing) {
+      if (
+        existing.origen !== "check-in" ||
+        !sameOriginalInspection(
+          existing,
+          snapshot
+        )
+      ) {
+        throw new Error(
+          "Existe una inspección con el mismo identificador y datos diferentes."
+        );
+      }
+
+      // Conservar el registro original,
+      // incluyendo su resultado automático
+      // y cualquier revisión posterior.
+
+      return {
+        inspection:
+          cloneInspection(existing),
+
+        resultado: "ya_registrada",
+      };
+    }
+
+    // ========================================
+    // 6. VALIDAR AUTORÍA DEL TRABAJADOR
+    // ========================================
+
+    if (user.rol === "trabajador") {
+      const workerName =
+        `${user.nombre} ${user.apellido}`.trim();
+
+      if (
+        snapshot.trabajadorNombre !==
+        workerName
+      ) {
+        throw new Error(
+          "El nombre del trabajador no coincide con la sesión."
+        );
+      }
+    }
+
+    // ========================================
+    // 7. PERSISTIR INSPECCIÓN
+    // ========================================
+
+    verifyPersistenceSession();
+
+    const savedInspection =
+      await insertInspection(snapshot);
+
+    return {
+      inspection: savedInspection,
+      resultado: "creada",
+    };
+  });
+}
+
+// ==========================================
+// REVISIÓN AUTORIZADA
+// ==========================================
+
 export async function updateInspection(
   inspection: Inspection
 ) {
-  const index = inspections.findIndex(
-    (item) => item.id === inspection.id
-  );
+  const initialUser = requireReviewer();
 
-  if (index === -1) {
-    throw new Error(
-      "No se encontró la inspección."
+  const snapshot =
+    cloneInspection(inspection);
+
+  return runExclusive(async () => {
+    await restoreInspections();
+
+    const user = requireReviewer();
+
+    if (
+      user.id !== initialUser.id ||
+      user.rol !== initialUser.rol
+    ) {
+      throw new Error(
+        "La sesión cambió durante la revisión."
+      );
+    }
+
+    const index = inspections.findIndex(
+      (item) => item.id === snapshot.id
     );
-  }
 
-  const previousInspection = inspections[index];
+    if (index === -1) {
+      throw new Error(
+        "No se encontró la inspección."
+      );
+    }
 
-  inspections[index] = inspection;
+    const previousInspection =
+      inspections[index];
 
-  try {
-    await saveInspections();
-  } catch (error) {
-    inspections[index] = previousInspection;
-    throw error;
-  }
+    if (
+      previousInspection.estado !==
+        "Pendiente" ||
+      getReviewStatus(previousInspection) ===
+        "Revisada"
+    ) {
+      throw new Error(
+        "La inspección ya fue revisada."
+      );
+    }
+
+    if (
+      !sameOriginalInspection(
+        previousInspection,
+        snapshot
+      )
+    ) {
+      throw new Error(
+        "No se pueden modificar los datos originales de la inspección."
+      );
+    }
+
+    if (
+      snapshot.estado !== "Aprobada" &&
+      snapshot.estado !== "Rechazada"
+    ) {
+      throw new Error(
+        "El estado de revisión no es válido."
+      );
+    }
+
+    if (snapshot.estado === "Aprobada") {
+      const allCompliant =
+        previousInspection.checklist.length > 0 &&
+        previousInspection.checklist.every(
+          (item) => item.cumple === true
+        );
+
+      if (!allCompliant) {
+        throw new Error(
+          "No se puede aprobar una inspección con puntos sin cumplimiento."
+        );
+      }
+
+      if (
+        getInspectionResult(
+          previousInspection
+        ) === "Rechazada"
+      ) {
+        throw new Error(
+          "La inspección contiene un resultado automático de rechazo."
+        );
+      }
+    }
+
+    const rejectionReason =
+      snapshot.motivoRechazo?.trim();
+
+    if (
+      snapshot.estado === "Rechazada" &&
+      !rejectionReason
+    ) {
+      throw new Error(
+        "Debes registrar el motivo del rechazo."
+      );
+    }
+
+    const reviewerName =
+      `${user.nombre} ${user.apellido}`.trim();
+
+    // Construir la revisión a partir del
+    // registro persistido, no del formulario.
+    const updatedInspection: Inspection = {
+      ...previousInspection,
+
+      estado: snapshot.estado,
+
+      estadoRevision: "Revisada",
+
+      inspector: reviewerName,
+      inspectorId: user.id,
+      inspectorNombre: reviewerName,
+
+      fechaRevision:
+        new Date().toISOString(),
+
+      observacionesRevision:
+        snapshot.observacionesRevision?.trim() ??
+        "",
+
+      motivoRechazo:
+        snapshot.estado === "Rechazada"
+          ? rejectionReason
+          : undefined,
+    };
+
+    inspections[index] =
+      updatedInspection;
+
+    try {
+      await saveInspections();
+    } catch (error) {
+      inspections[index] =
+        previousInspection;
+
+      throw error;
+    }
+  });
 }
 
-// Eliminar inspección
-export async function deleteInspection(id: string) {
-  const index = inspections.findIndex(
-    (item) => item.id === id
-  );
+// ==========================================
+// ELIMINACIÓN RESTRINGIDA
+// ==========================================
 
-  if (index === -1) {
-    return;
+export async function deleteInspection(
+  id: string
+) {
+  const initialUser = getCurrentUser();
+
+  if (
+    !initialUser?.activo ||
+    initialUser.rol !== "administrador"
+  ) {
+    throw new Error(
+      "Solo un administrador puede eliminar inspecciones."
+    );
   }
 
-  const removedInspection = inspections[index];
+  return runExclusive(async () => {
+    await restoreInspections();
 
-  inspections.splice(index, 1);
+    const user = getCurrentUser();
 
-  try {
-    await saveInspections();
-  } catch (error) {
-    inspections.splice(
-      index,
-      0,
-      removedInspection
+    if (
+      !user?.activo ||
+      user.rol !== "administrador" ||
+      user.id !== initialUser.id
+    ) {
+      throw new Error(
+        "La sesión cambió durante la operación."
+      );
+    }
+
+    const index = inspections.findIndex(
+      (item) => item.id === id
     );
 
-    throw error;
-  }
+    if (index === -1) {
+      return;
+    }
+
+    // Preservar el historial operativo.
+    // Una futura anulación deberá quedar auditada.
+    throw new Error(
+      "No se permite eliminar físicamente una inspección registrada."
+    );
+  });
 }

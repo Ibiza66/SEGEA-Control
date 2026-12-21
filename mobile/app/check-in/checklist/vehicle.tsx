@@ -13,20 +13,34 @@ import { addInspection, loadInspections, getInspectionById, getInspectionResult 
 import { Inspection, ChecklistCondition } from "@/src/types/Inspection";
 import { getCurrentUser } from "@/src/services/auth.service";
 import { syncVehicleMaintenanceTask } from "@/src/services/task.service";
+import {
+  VEHICLE_CHECKLIST_ITEMS,
+  VEHICLE_CHECKLIST_VERSION,
+  VEHICLE_CHECKLIST_CONDITIONS,
+} from "@/src/config/vehicleChecklist";
 
-const items = [
-  "Neumáticos", "Luces", "Frenos", "Espejos", "Bocina",
-  "Cinturones", "Extintor", "Botiquín", "Documentación",
-  "Nivel de aceite", "Nivel de refrigerante", "Limpiaparabrisas",
-  "Triángulos de seguridad",
-];
+const checklistItems = VEHICLE_CHECKLIST_ITEMS;
 
-const options: { value: ChecklistCondition; color: string }[] = [
-  { value: "Bueno", color: "#15803D" },
-  { value: "Malo", color: "#DC2626" },
-  { value: "Con observaciones", color: "#B45309" },
-  { value: "No aplica", color: "#64748B" },
-];
+const items = checklistItems.map(
+  (item) => item.nombre
+);
+
+const conditionColors: Record<
+  ChecklistCondition,
+  string
+> = {
+  Bueno: "#15803D",
+  Malo: "#DC2626",
+  "Con observaciones": "#B45309",
+  "No aplica": "#64748B",
+};
+
+const options = VEHICLE_CHECKLIST_CONDITIONS.map(
+  (condition) => ({
+    value: condition,
+    color: conditionColors[condition],
+  })
+);
 
 function formatDate(value?: Date | string | null) {
   if (!value) return "Sin registrar";
@@ -116,17 +130,24 @@ export default function VehicleChecklistScreen() {
         observaciones: general.trim(),
         kilometrajeActual: Number(km),
         kilometrajeAnterior: Number.isFinite(vehicle.kilometraje) ? vehicle.kilometraje : undefined,
-        versionChecklist: "vehiculo-provisional-1",
+        versionChecklist: VEHICLE_CHECKLIST_VERSION,
         origen: "check-in",
-        checklist: items.map((item, index) => ({
-          item,
-          condicion: checked[index] ?? undefined,
-          criticidad: item === "Frenos" ? "Critico" : "Por definir",
-          cumple: checked[index] === "Bueno" ? true : checked[index] === "Malo" ? false : null,
-          observacion: observations[index].trim(),
-          motivoNoAplica: checked[index] === "No aplica" ? observations[index].trim() : undefined,
-          foto: photos[index] || undefined,
-        })),
+        checklist: checklistItems.map((item, index) => ({
+  item: item.nombre,
+  itemId: item.id,
+  condicion: checked[index] ?? undefined,
+  criticidad: item.criticidad,
+  cumple: checked[index] === "Bueno"
+    ? true
+    : checked[index] === "Malo"
+      ? false
+      : null,
+  observacion: observations[index].trim(),
+  motivoNoAplica: checked[index] === "No aplica"
+    ? observations[index].trim()
+    : undefined,
+  foto: photos[index] || undefined,
+})),
       };
       pendingRecord.current = inspection;
       setRetrying(true);

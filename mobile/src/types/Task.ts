@@ -50,6 +50,28 @@ export interface TaskHistory {
 
 }
 
+// Detecciones de una falla vinculadas a una tarea correctiva
+export interface TaskCorrectiveDetection {
+  inspectionId: string;
+
+  itemId: string;
+  itemNombre: string;
+
+  descripcion: string;
+  fechaDeteccion: string;
+
+  trabajadorId?: string;
+  trabajadorNombre?: string;
+
+  proyectoId?: string;
+  kilometrajeActual?: number;
+
+  prioridad: TaskPriority;
+
+  evidencias: string[];
+
+  versionReglas: string;
+}
 export interface Task {
   id: string;
 
@@ -73,8 +95,12 @@ export interface Task {
   inspectionId?: string;
   proyectoId?: string;
 
-  // Identificación de tareas automáticas
-  claveAutomatica?: string;
+// Identificación de tareas automáticas
+claveAutomatica?: string;
+
+// Trazabilidad de mantenciones correctivas automáticas
+checklistItemId?: string;
+deteccionesCorrectivas?: TaskCorrectiveDetection[];
 
   // Responsable y asignación
   responsableId?: string;

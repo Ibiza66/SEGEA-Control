@@ -5,6 +5,14 @@ import { vehicles } from "../data/vehicles";
 import { Vehicle } from "../types/Vehicle";
 import { Maintenance } from "../types/Maintenance";
 import { getCurrentUser } from "./auth.service";
+import type {
+  InspectionMileageResult,
+} from "../types/InspectionWorkflow";
+
+import {
+  loadInspections,
+  getInspectionById,
+} from "./inspection.service";
 
 
 const STORAGE_KEY = "vehicles";
@@ -292,6 +300,265 @@ export async function updateVehicleMileage(
       return updatedVehicle;
     } catch (error) {
       vehicles[index] = vehicle;
+      throw error;
+    }
+  });
+}
+// Resultado del procesamiento de kilometraje
+// mediante el coordinador de inspecciones.
+export interface InspectionMileageProcessingResult {
+  vehicle: Vehicle;
+  resultado: InspectionMileageResult;
+}
+
+export async function processInspectionMileage(
+  inspectionId: string
+): Promise<InspectionMileageProcessingResult> {
+  const initialUser = getCurrentUser();
+
+  if (
+    !initialUser?.activo ||
+    (
+      initialUser.rol !== "trabajador" &&
+      initialUser.rol !== "administrador"
+    )
+  ) {
+    throw new Error(
+      "No tienes permisos para procesar el kilometraje."
+    );
+  }
+
+  return runExclusive(async () => {
+    if (!inspectionId?.trim()) {
+      throw new Error(
+        "El identificador de inspección no es válido."
+      );
+    }
+
+    // Consultar la inspección persistida.
+    await loadInspections();
+
+    const user = getCurrentUser();
+
+    if (
+      !user?.activo ||
+      user.id !== initialUser.id ||
+      user.rol !== initialUser.rol
+    ) {
+      throw new Error(
+        "La sesión cambió durante el procesamiento."
+      );
+    }
+
+    const inspection =
+      getInspectionById(inspectionId);
+
+    if (!inspection) {
+      throw new Error(
+        "La inspección no existe en el almacenamiento."
+      );
+    }
+
+    if (inspection.origen !== "check-in") {
+      throw new Error(
+        "Solo se pueden procesar inspecciones de Check-in."
+      );
+    }
+
+    if (
+      user.rol === "trabajador" &&
+      inspection.trabajadorId !== user.id
+    ) {
+      throw new Error(
+        "No puedes procesar inspecciones de otro trabajador."
+      );
+    }
+
+    const workerId =
+      inspection.trabajadorId;
+
+    const workerName =
+      inspection.trabajadorNombre;
+
+    if (
+      !workerId?.trim() ||
+      !workerName?.trim()
+    ) {
+      throw new Error(
+        "La inspección no contiene datos válidos del trabajador."
+      );
+    }
+
+    const mileage =
+      inspection.kilometrajeActual;
+
+    if (
+      typeof mileage !== "number" ||
+      !Number.isSafeInteger(mileage) ||
+      mileage < 0
+    ) {
+      throw new Error(
+        "El kilometraje de la inspección no es válido."
+      );
+    }
+
+    const inspectionDate = Date.parse(
+      inspection.fecha
+    );
+
+    if (
+      !Number.isFinite(inspectionDate) ||
+      inspectionDate > Date.now()
+    ) {
+      throw new Error(
+        "La fecha de la inspección no es válida."
+      );
+    }
+
+    const index = vehicles.findIndex(
+      (vehicle) =>
+        String(vehicle.id) ===
+        String(inspection.vehicleId)
+    );
+
+    if (index === -1) {
+      throw new Error(
+        "El vehículo asociado no existe."
+      );
+    }
+
+    const vehicle = vehicles[index];
+
+    if (
+      !Number.isSafeInteger(
+        vehicle.kilometraje
+      ) ||
+      vehicle.kilometraje < 0
+    ) {
+      throw new Error(
+        "El kilometraje almacenado del vehículo no es válido."
+      );
+    }
+
+    const previousDate = Date.parse(
+      vehicle.fechaActualizacionKilometraje ?? ""
+    );
+
+    if (
+      vehicle.fechaActualizacionKilometraje &&
+      (
+        !Number.isFinite(previousDate) ||
+        previousDate > Date.now()
+      )
+    ) {
+      throw new Error(
+        "La fecha del kilometraje almacenado no es válida."
+      );
+    }
+
+    // CASO A:
+    // La misma inspección ya fue procesada.
+    if (
+      vehicle.ultimaInspeccionKilometrajeId ===
+      inspection.id
+    ) {
+      if (
+        vehicle.kilometraje !== mileage ||
+        previousDate !== inspectionDate ||
+        vehicle.kilometrajeActualizadoPorId !==
+          workerId ||
+        vehicle.kilometrajeActualizadoPorNombre !==
+          workerName
+      ) {
+        throw new Error(
+          "Existe una inconsistencia en el kilometraje previamente registrado."
+        );
+      }
+
+      return {
+        vehicle,
+        resultado: "ya_registrado",
+      };
+    }
+
+    // CASO B:
+    // Existe un registro posterior.
+    if (
+      Number.isFinite(previousDate) &&
+      previousDate > inspectionDate
+    ) {
+      if (vehicle.kilometraje < mileage) {
+        throw new Error(
+          "Existe un conflicto entre el kilometraje de la inspección y un registro posterior."
+        );
+      }
+
+      if (
+        !vehicle.kilometrajeActualizadoPorId?.trim() ||
+        !vehicle.kilometrajeActualizadoPorNombre?.trim()
+      ) {
+        throw new Error(
+          "El registro posterior no tiene trazabilidad suficiente."
+        );
+      }
+
+      return {
+        vehicle,
+        resultado: "historico_conservado",
+      };
+    }
+
+    // CASO C:
+    // Dos registros distintos tienen la misma fecha.
+    if (
+      Number.isFinite(previousDate) &&
+      previousDate === inspectionDate
+    ) {
+      throw new Error(
+        "Existe otro registro de kilometraje con la misma fecha. Se requiere revisión."
+      );
+    }
+
+    // CASO D:
+    // Nunca reducir el kilometraje actual.
+    if (mileage < vehicle.kilometraje) {
+      throw new Error(
+        "El kilometraje de la inspección es inferior al registrado."
+      );
+    }
+
+    // CASO E:
+    // Procesar normalmente el kilometraje.
+    const updatedVehicle: Vehicle = {
+      ...vehicle,
+
+      kilometraje: mileage,
+
+      fechaActualizacionKilometraje:
+        inspection.fecha,
+
+      kilometrajeActualizadoPorId:
+        workerId,
+
+      kilometrajeActualizadoPorNombre:
+        workerName,
+
+      ultimaInspeccionKilometrajeId:
+        inspection.id,
+    };
+
+    vehicles[index] = updatedVehicle;
+
+    try {
+      await saveVehicles();
+
+      return {
+        vehicle: updatedVehicle,
+        resultado: "actualizado",
+      };
+    } catch (error) {
+      vehicles[index] = vehicle;
+
       throw error;
     }
   });
