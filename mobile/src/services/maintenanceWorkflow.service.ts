@@ -147,10 +147,16 @@ function validateWorkflow(maintenance: Maintenance) {
       : "mantencion_correctiva";
 
   if (task.categoria !== expectedCategory) {
-    throw new Error(
-      "El tipo de mantención no coincide con la tarea."
-    );
-  }
+  throw new Error(
+    "El tipo de mantención no coincide con la tarea."
+  );
+}
+
+if (maintenance.inspectionId !== task.inspectionId) {
+  throw new Error(
+    "La inspección asociada a la mantención no coincide con la tarea."
+  );
+}
 
   const existing = getMaintenanceByTaskId(task.id);
 
@@ -166,7 +172,9 @@ function validateWorkflow(maintenance: Maintenance) {
     existingById &&
     (
       existingById.taskId !== maintenance.taskId ||
-      existingById.vehicleId !== maintenance.vehicleId
+existingById.vehicleId !== maintenance.vehicleId ||
+existingById.inspectionId !== maintenance.inspectionId ||
+existingById.tipo !== maintenance.tipo
     )
   ) {
     throw new Error(

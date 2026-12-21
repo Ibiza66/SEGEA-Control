@@ -43,6 +43,21 @@ function createHistory(
     valorNuevo,
   };
 }
+function getTaskStatusLabel(status: Task["estado"]): string {
+  switch (status) {
+    case "pendiente":
+      return "Pendiente";
+
+    case "en_proceso":
+      return "En proceso";
+
+    case "completada":
+      return "Completada";
+
+    default:
+      return status;
+  }
+}
 
 function isMaintenanceTask(task: Task) {
   return (
@@ -155,13 +170,15 @@ export async function addTask(task: Task) {
     // VALIDACIONES GENERALES
     // ==========================================
 
-    if (!task.id?.trim()) {
-      throw new Error("El ID de la tarea no es válido.");
-    }
+    const normalizedId = task.id?.trim();
 
-    if (getTaskById(task.id)) {
-      throw new Error("Ya existe una tarea con este ID.");
-    }
+if (!normalizedId) {
+  throw new Error("El ID de la tarea no es válido.");
+}
+
+if (getTaskById(normalizedId)) {
+  throw new Error("Ya existe una tarea con este ID.");
+}
 
     const titulo = task.titulo?.trim();
     const descripcion = task.descripcion?.trim();
@@ -297,7 +314,7 @@ export async function addTask(task: Task) {
     // ==========================================
 
     const newTask: Task = {
-      id: task.id.trim(),
+      id: normalizedId,
 
       titulo,
       descripcion,
@@ -361,69 +378,54 @@ export async function addTask(task: Task) {
 
 
 
-export async function updateTask(task: Task) {
+
+
+
+export async function deleteTask(id: string) {
   return runExclusive(async () => {
+    requireAdministrator();
+
     await restoreTasks();
 
-    const index = tasks.findIndex(t => t.id === task.id);
+    requireAdministrator();
+
+    const index = tasks.findIndex(t => t.id === id);
 
     if (index === -1) {
       throw new Error("Tarea no encontrada.");
     }
 
-    const previousTask = tasks[index];
-
-    if (previousTask.origen === "automatica") {
-      throw new Error(
-        "Utiliza las funciones específicas para gestionar tareas automáticas."
-      );
-    }
-
-    if (
-      isMaintenanceTask(previousTask) ||
-      isMaintenanceTask(task)
-    ) {
-      if (
-        previousTask.estado === "completada" ||
-        task.estado === "completada"
-      ) {
-        throw new Error(
-          "La mantención debe cerrarse mediante su registro correspondiente."
-        );
-      }
-    }
-
-    tasks[index] = {
-      ...previousTask,
-      ...task,
-      fechaActualizacion: new Date().toISOString(),
-    };
-
-    try {
-      await saveTasks();
-    } catch (error) {
-      tasks[index] = previousTask;
-      throw error;
-    }
-  });
-}
-
-
-export async function deleteTask(id: string) {
-  return runExclusive(async () => {
-    await restoreTasks();
-
-    const index = tasks.findIndex(t => t.id === id);
-
-    if (index === -1) return;
-
     const removedTask = tasks[index];
-    if (removedTask.origen === "automatica") {
+
+if (removedTask.estado === "completada") {
   throw new Error(
-    "No se pueden eliminar tareas automáticas."
+    "No se pueden eliminar tareas completadas."
   );
 }
 
+    if (removedTask.origen === "automatica") {
+      throw new Error(
+        "No se pueden eliminar tareas automáticas."
+      );
+    }
+
+    if (isMaintenanceTask(removedTask)) {
+      throw new Error(
+        "No se pueden eliminar tareas de mantención."
+      );
+    }
+if (
+  removedTask.origen !== "manual" ||
+  removedTask.categoria !== "general" ||
+  (
+    removedTask.estado !== "pendiente" &&
+    removedTask.estado !== "en_proceso"
+  )
+) {
+  throw new Error(
+    "Solo se pueden eliminar tareas generales manuales pendientes o en proceso."
+  );
+}
     tasks.splice(index, 1);
 
     try {
@@ -619,6 +621,15 @@ export async function syncVehicleMaintenanceTask(
       ),
 
       fechaActualizacion: now.toISOString(),
+
+historial: [
+  createHistory(
+    "creacion",
+    `Tarea preventiva generada automáticamente para el vehículo ${vehicle.patente}. Kilometraje actual: ${vehicle.kilometraje.toLocaleString("es-CL")} km. Próxima mantención: ${target.toLocaleString("es-CL")} km.`,
+    undefined,
+    "Sistema"
+  ),
+],
     };
 
     tasks.push(newTask);
@@ -817,7 +828,7 @@ export async function changeTaskStatus(
 
     const history = createHistory(
       "cambio_estado",
-      `Estado actualizado de ${task.estado} a ${newStatus}.`,
+      `Estado actualizado de ${getTaskStatusLabel(task.estado)} a ${getTaskStatusLabel(newStatus)}.`,
       user.id,
       userName,
       task.estado,
@@ -957,8 +968,14 @@ export async function completeMaintenanceTask(
     const expectedType = task.categoria === "mantencion_preventiva"
       ? "preventiva" : "correctiva";
     if (maintenance.tipo !== expectedType) {
-      throw new Error("El tipo de mantención no coincide con la tarea.");
-    }
+  throw new Error("El tipo de mantención no coincide con la tarea.");
+}
+
+if (maintenance.inspectionId !== task.inspectionId) {
+  throw new Error(
+    "La inspección asociada a la mantención no coincide con la tarea."
+  );
+}
     if (task.estado === "completada") {
       if (task.mantencionId === maintenanceId) return task;
       throw new Error("La tarea ya fue completada con otro registro.");

@@ -82,6 +82,30 @@ const statusConfig = {
   },
 };
 
+function canDeleteTask(task: Task): boolean {
+  return (
+    (task.origen ?? "manual") === "manual" &&
+    (task.categoria ?? "general") === "general" &&
+    (
+      task.estado === "pendiente" ||
+      task.estado === "en_proceso"
+    )
+  );
+}
+
+function formatHistoryDescription(
+  entry: NonNullable<Task["historial"]>[number]
+): string {
+  if (entry.accion !== "cambio_estado") {
+    return entry.descripcion;
+  }
+
+  return entry.descripcion
+    .replace(/\bpendiente\b/g, "Pendiente")
+    .replace(/\ben_proceso\b/g, "En proceso")
+    .replace(/\bcompletada\b/g, "Completada");
+}
+
 function formatKm(value?: number) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return "Sin registrar";
@@ -342,59 +366,81 @@ if (active) {
   }
 
   function removeTask(task: Task) {
-    if (savingRef.current || !canManage || task.origen === "automatica" ||
-        (task.estado === "completada" && (task.categoria === "mantencion_preventiva" || task.categoria === "mantencion_correctiva"))) {
-      return;
-    }
+  if (
+    savingRef.current ||
+    !canManage ||
+    !canDeleteTask(task)
+  ) {
+    return;
+  }
 
-    Alert.alert(
-      "Eliminar tarea",
-      "¿Estás seguro de que deseas eliminar esta tarea manual?",
-      [
-        {
-          text: "Cancelar",
-          style: "cancel",
-        },
-        {
-          text: "Eliminar",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              const current = getCurrentUser();
+  Alert.alert(
+    "Eliminar tarea",
+    "¿Estás seguro de que deseas eliminar esta tarea manual? Esta acción no se puede deshacer.",
+    [
+      {
+        text: "Cancelar",
+        style: "cancel",
+      },
+      {
+        text: "Eliminar",
+        style: "destructive",
+        onPress: async () => {
+          if (savingRef.current) return;
 
-              if (
-                !current?.activo ||
-                current.rol !== "administrador"
-              ) {
-                throw new Error("Acceso restringido.");
-              }
+          savingRef.current = true;
+          setSaving(true);
 
-              await loadTasks();
+          try {
+            const current = getCurrentUser();
 
-              const latest = getTaskById(task.id);
+            if (
+              !current?.activo ||
+              current.rol !== "administrador"
+            ) {
+              throw new Error("Acceso restringido.");
+            }
 
-              if (!latest || latest.origen === "automatica" ||
-                  (latest.estado === "completada" && (latest.categoria === "mantencion_preventiva" || latest.categoria === "mantencion_correctiva"))) {
-                return;
-              }
+            await loadTasks();
 
-              await deleteTask(task.id);
-              await loadTasks();
+            const latest = getTaskById(task.id);
 
-              setTasks([...getTasks()]);
-            } catch (error) {
-              console.error(error);
-
-              Alert.alert(
-                "Error",
-                "No se pudo confirmar la eliminación."
+            if (!latest || !canDeleteTask(latest)) {
+              throw new Error(
+                "Esta tarea ya no se puede eliminar."
               );
             }
-          },
+
+            await deleteTask(task.id);
+
+            setTasks([...getTasks()]);
+
+            if (expandedId === task.id) {
+              setExpandedId(null);
+            }
+
+            Alert.alert(
+              "Tarea eliminada",
+              "La tarea se eliminó correctamente."
+            );
+          } catch (error) {
+            console.error(error);
+
+            Alert.alert(
+              "No se pudo eliminar",
+              error instanceof Error
+                ? error.message
+                : "Intenta nuevamente."
+            );
+          } finally {
+            setSaving(false);
+            savingRef.current = false;
+          }
         },
-      ]
-    );
-  }
+      },
+    ]
+  );
+}
 
   function renderTask({ item }: { item: Task }) {
     const automatic = item.origen === "automatica";
@@ -519,12 +565,14 @@ const requiresMaintenanceClosure =
   )}
 </View>
 
-          {canManage && !automatic && !(requiresMaintenanceClosure && item.estado === "completada") && (
+          {canManage && canDeleteTask(item) && (
             <Pressable
-              accessibilityLabel="Eliminar tarea manual"
-              hitSlop={10}
-              onPress={() => removeTask(item)}
-            >
+  accessibilityRole="button"
+  accessibilityLabel="Eliminar tarea manual"
+  disabled={saving}
+  hitSlop={10}
+  onPress={() => removeTask(item)}
+>
               <Ionicons
                 name="trash-outline"
                 size={21}
@@ -828,7 +876,9 @@ const requiresMaintenanceClosure =
             {historyOpen && (
               (item.historial?.length ?? 0) > 0 ? [...(item.historial ?? [])].reverse().map(entry => (
                 <View key={entry.id} style={styles.historyEntry}>
-                  <Text style={styles.detailsTitle}>{entry.descripcion}</Text>
+                  <Text style={styles.detailsTitle}>
+  {formatHistoryDescription(entry)}
+</Text>
                   <Text style={styles.infoText}>{entry.usuarioNombre ?? "Sistema"} · {new Date(entry.fecha).toLocaleString("es-CL")}</Text>
                 </View>
               )) : <Text style={styles.detailsText}>Aún no hay acciones registradas.</Text>
