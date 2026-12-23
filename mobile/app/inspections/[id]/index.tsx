@@ -10,7 +10,18 @@ import {
   getVehicleById,
 } from "../../../src/services/vehicle.service";
 import { Inspection } from "../../../src/types/Inspection";
-import { loadInspections, getInspectionById, updateInspection } from "../../../src/services/inspection.service";
+import {
+  loadInspections,
+  getVisibleInspectionById,
+  updateInspection,
+} from "../../../src/services/inspection.service";
+
+import {
+  canReviewInspection,
+  isLegacyInspection,
+} from "../../../src/utils/inspectionPermissions";
+
+import type { User } from "../../../src/types/User";
 import { getCurrentUser } from "../../../src/services/auth.service";
 
 function formatDate(value?: string) {
@@ -19,44 +30,78 @@ function formatDate(value?: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("es-CL");
 }
 
-function useReviewPermission(): boolean {
-  const user = getCurrentUser();
 
-  return (
-    user !== null &&
-    user.activo &&
-    (
-      user.rol === "inspector" ||
-      user.rol === "administrador"
-    )
-  );
-}
 export default function InspectionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const [inspection, setInspection] = useState<Inspection | undefined>();
+
+  const [storedInspection, setInspection] =
+    useState<Inspection | undefined>();
+
+  const [sessionUser, setSessionUser] =
+    useState<User | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [observaciones, setObservaciones] = useState("");
   const [motivo, setMotivo] = useState("");
   const [saving, setSaving] = useState(false);
-  const canReview = useReviewPermission();
 
-    useFocusEffect(
+  useFocusEffect(
     useCallback(() => {
       let active = true;
 
       setLoading(true);
       setError(false);
+      setInspection(undefined);
+      setSessionUser(null);
+      setObservaciones("");
+      setMotivo("");
 
       async function refreshInspection() {
         try {
-          await loadVehicles();
-          await loadInspections();
+          const initialUser = getCurrentUser();
 
-          if (active) {
-            setInspection(getInspectionById(id));
+          if (!initialUser?.activo) {
+            router.replace("/login");
+            return;
           }
+
+          await Promise.all([
+            loadVehicles(),
+            loadInspections(),
+          ]);
+
+          if (!active) return;
+
+          const currentUser = getCurrentUser();
+
+          if (
+            !currentUser?.activo ||
+            currentUser.id !== initialUser.id ||
+            currentUser.rol !== initialUser.rol
+          ) {
+            if (!currentUser?.activo) {
+              router.replace("/login");
+            } else {
+              setError(true);
+            }
+
+            return;
+          }
+
+          if (
+            typeof id !== "string" ||
+            !id.trim()
+          ) {
+            return;
+          }
+
+          const visibleInspection =
+            getVisibleInspectionById(id);
+
+          setSessionUser(currentUser);
+          setInspection(visibleInspection);
         } catch (error) {
           console.error(
             "Error al cargar la inspección:",
@@ -65,6 +110,7 @@ export default function InspectionDetailScreen() {
 
           if (active) {
             setInspection(undefined);
+            setSessionUser(null);
             setError(true);
           }
         } finally {
@@ -82,99 +128,174 @@ export default function InspectionDetailScreen() {
     }, [id])
   );
 
+  const currentUser = getCurrentUser();
+
+  const hasValidSession =
+    !!currentUser?.activo &&
+    !!sessionUser?.activo &&
+    currentUser.id === sessionUser.id &&
+    currentUser.rol === sessionUser.rol;
+
+  const inspection =
+    hasValidSession
+      ? storedInspection
+      : undefined;
+
+  const isHistorical =
+    !!inspection &&
+    isLegacyInspection(inspection);
+
+  const canReview =
+    !!inspection &&
+    canReviewInspection(
+      currentUser,
+      inspection
+    );
+
+
+
   const vehicle = inspection
   ? getVehicleById(inspection.vehicleId)
   : undefined;
   const checklist = inspection?.checklist ?? [];
-  const allCompliant = checklist.length > 0 && checklist.every(item => item.cumple === true);
+    const allCompliant =
+    checklist.length > 0 &&
+    checklist.every(
+      (item) => item.cumple === true
+    ) &&
+    inspection?.resultadoAutomatico !== "Rechazada";
   const pending = inspection?.estado === "Pendiente";
   const statusColor = inspection?.estado === "Aprobada" ? Theme.colors.success : inspection?.estado === "Rechazada" ? Theme.colors.danger : Theme.colors.warning;
 
-async function review(estado: "Aprobada" | "Rechazada") {
-  const user = getCurrentUser();
 
-  if (
-    !user ||
-    !user.activo ||
-    (user.rol !== "inspector" &&
-      user.rol !== "administrador")
+  async function review(
+    estado: "Aprobada" | "Rechazada"
   ) {
-    Alert.alert(
-      "Acceso denegado",
-      "No tienes permisos para revisar inspecciones."
-    );
-    return;
-  }
+    const user = getCurrentUser();
 
-  if (!canReview || !inspection || !pending || saving) return;
+    if (
+      !user?.activo ||
+      !sessionUser ||
+      user.id !== sessionUser.id ||
+      user.rol !== sessionUser.rol
+    ) {
+      setInspection(undefined);
 
-  if (estado === "Aprobada" && !allCompliant) return;
-
-  if (estado === "Rechazada" && !motivo.trim()) {
-    Alert.alert(
-      "Motivo obligatorio",
-      "Indica el motivo del rechazo."
-    );
-    return;
-  }
-
-  setSaving(true);
-
-  try {
-    const current = getInspectionById(inspection.id);
-
-    if (!current || current.estado !== "Pendiente") {
       Alert.alert(
-        "Inspección actualizada",
-        "Vuelve a consultar el registro."
+        "Acceso denegado",
+        "La sesión cambió. Vuelve a ingresar."
       );
+
+      return;
+    }
+
+    if (!inspection || saving) return;
+
+    const current =
+      getVisibleInspectionById(inspection.id);
+
+    if (
+      !current ||
+      !canReviewInspection(user, current)
+    ) {
+      setInspection(current);
+
+      Alert.alert(
+        "Revisión no disponible",
+        "No tienes permisos o la inspección ya no admite revisiones."
+      );
+
       return;
     }
 
     if (
       estado === "Aprobada" &&
-      (!current.checklist?.length ||
-        !current.checklist.every(item => item.cumple === true))
+      (
+        !current.checklist?.length ||
+        !current.checklist.every(
+          (item) => item.cumple === true
+        ) ||
+        current.resultadoAutomatico === "Rechazada"
+      )
     ) {
+      Alert.alert(
+        "Aprobación bloqueada",
+        "La inspección contiene resultados que impiden su aprobación."
+      );
+
       return;
     }
 
-    const nombreInspector =
-      `${user.nombre} ${user.apellido}`.trim();
+    if (
+      estado === "Rechazada" &&
+      !motivo.trim()
+    ) {
+      Alert.alert(
+        "Motivo obligatorio",
+        "Indica el motivo del rechazo."
+      );
 
-    const updated: Inspection = {
-      ...current,
-      estado,
-      inspectorId: user.id,
-      inspectorNombre: nombreInspector,
-      inspector: nombreInspector,
-      fechaRevision: new Date().toISOString(),
-      observacionesRevision: observaciones.trim(),
-      motivoRechazo:
-        estado === "Rechazada"
-          ? motivo.trim()
-          : undefined,
-    };
+      return;
+    }
 
-    await updateInspection(updated);
+    setSaving(true);
 
-const savedInspection = getInspectionById(updated.id);
+    try {
+      const nombreInspector =
+        `${user.nombre} ${user.apellido}`.trim();
 
-setInspection(savedInspection);
+      const updated: Inspection = {
+        ...current,
+        estado,
+        inspectorId: user.id,
+        inspectorNombre: nombreInspector,
+        inspector: nombreInspector,
+        fechaRevision: new Date().toISOString(),
+        observacionesRevision: observaciones.trim(),
+        motivoRechazo:
+          estado === "Rechazada"
+            ? motivo.trim()
+            : undefined,
+      };
 
-    Alert.alert(
-      "Revisión guardada",
-      `Inspección ${estado.toLowerCase()}.`
-    );
-  } catch {
-    Alert.alert(
-      "Error",
-      "No se pudo guardar la revisión."
-    );
-  } finally {
-    setSaving(false);
+      await updateInspection(updated);
+
+      const latestUser = getCurrentUser();
+
+      if (
+        !latestUser?.activo ||
+        latestUser.id !== user.id ||
+        latestUser.rol !== user.rol
+      ) {
+        setInspection(undefined);
+        setSessionUser(null);
+        return;
+      }
+
+      const savedInspection =
+        getVisibleInspectionById(updated.id);
+
+      setInspection(savedInspection);
+
+      Alert.alert(
+        "Revisión guardada",
+        `Inspección ${estado.toLowerCase()}.`
+      );
+    } catch (error) {
+      console.error(
+        "Error al guardar la revisión:",
+        error
+      );
+
+      Alert.alert(
+        "Error",
+        "No se pudo guardar la revisión."
+      );
+    } finally {
+      setSaving(false);
+    }
   }
-}
+
 
   return (
     <GradientBackground>
@@ -185,7 +306,7 @@ setInspection(savedInspection);
             <Text style={styles.backText}>Volver</Text>
           </Pressable>
           <Text style={styles.title}>Detalle de inspección</Text>
-          {loading ? <Text style={styles.value}>Cargando inspección...</Text> : error ? <Text style={styles.value}>No se pudo cargar la inspección.</Text> : !inspection ? <Text style={styles.value}>Inspección no encontrada.</Text> : <>
+          {loading ? <Text style={styles.value}>Cargando inspección...</Text> : error ? <Text style={styles.value}>No se pudo cargar la inspección.</Text> : !inspection ? <Text style={styles.value}>Inspección no disponible.</Text> : <>
             <View style={styles.card}>
               <View style={styles.row}>
                 <Ionicons name="car-sport" size={34} color={Theme.colors.primary} />
@@ -223,7 +344,13 @@ setInspection(savedInspection);
             </View>
             <Text style={styles.sectionTitle}>Revisión del inspector</Text>
             <View style={styles.card}>
-              {!pending ? <>
+              {isHistorical ? (
+                <Text style={styles.notice}>
+                  Inspección histórica conservada exclusivamente
+                  para consulta. No admite nuevas revisiones
+                  ni modificaciones.
+                </Text>
+              ) : !pending ? <>
                 <Field label="Resultado" value={inspection.estado} />
                 <Field label="Fecha de revisión" value={formatDate(inspection.fechaRevision)} />
                 <Field label="Observaciones de revisión" value={inspection.observacionesRevision || "Sin registrar"} />

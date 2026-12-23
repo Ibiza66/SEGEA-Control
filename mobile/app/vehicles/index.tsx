@@ -1,8 +1,11 @@
+
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { router } from "expo-router";
 import { useCallback, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,23 +24,91 @@ import {
   loadVehicles,
 } from "../../src/services/vehicle.service";
 
+import {
+  getCurrentUser,
+} from "../../src/services/auth.service";
+
 import { Vehicle } from "../../src/types/Vehicle";
 
 export default function VehiclesScreen() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [search, setSearch] = useState("");
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+
+  const [canManageVehicles, setCanManageVehicles] =
+    useState(false);
+
   const insets = useSafeAreaInsets();
 
   useFocusEffect(
     useCallback(() => {
+      let active = true;
+
+      setLoading(true);
+      setLoadError(false);
+      setCanManageVehicles(false);
+
       const cargarVehiculos = async () => {
-        await loadVehicles();
-        setVehicles([...getVehicles()]);
+        try {
+          await loadVehicles();
+
+          if (!active) return;
+
+          const user = getCurrentUser();
+
+          setCanManageVehicles(
+            !!user?.activo &&
+              user.rol === "administrador"
+          );
+
+          setVehicles(getVehicles());
+        } catch (error) {
+          console.error(
+            "Error al cargar vehículos:",
+            error
+          );
+
+          if (active) {
+            setVehicles([]);
+            setLoadError(true);
+            setCanManageVehicles(false);
+          }
+        } finally {
+          if (active) {
+            setLoading(false);
+          }
+        }
       };
 
-      cargarVehiculos();
+      void cargarVehiculos();
+
+      return () => {
+        active = false;
+      };
     }, [])
   );
+
+  const agregarVehiculo = () => {
+    const user = getCurrentUser();
+
+    if (
+      !user?.activo ||
+      user.rol !== "administrador"
+    ) {
+      setCanManageVehicles(false);
+
+      Alert.alert(
+        "Acceso restringido",
+        "Solo un administrador puede agregar vehículos."
+      );
+
+      return;
+    }
+
+    router.push("/vehicles/create" as any);
+  };
 
   const filteredVehicles = vehicles.filter((vehicle) => {
     const text = search.toLowerCase().trim();
@@ -77,48 +148,68 @@ export default function VehiclesScreen() {
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
         >
-          {filteredVehicles.map((vehicle) => (
-            <VehicleCard
-              key={vehicle.id}
-              patente={vehicle.patente}
-              marca={vehicle.marca}
-              modelo={vehicle.modelo}
-              anio={vehicle.anio}
-              kilometraje={vehicle.kilometraje}
-              estado={vehicle.estado}
-              foto={vehicle.foto}
-              onPress={() =>
-                router.push({
-                  pathname: "/vehicles/details",
-                  params: {
-                    id: vehicle.id,
-                  },
-                })
-              }
-            />
-          ))}
+          {loading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator
+                size="large"
+                color={Theme.colors.primary}
+              />
 
-          {filteredVehicles.length === 0 && (
+              <Text style={styles.statusText}>
+                Cargando vehículos...
+              </Text>
+            </View>
+          ) : loadError ? (
             <Text style={styles.empty}>
-              No se encontraron vehículos.
+              No fue posible cargar los vehículos.
+              Vuelve a ingresar a esta pantalla para reintentar.
             </Text>
+          ) : (
+            <>
+              {filteredVehicles.map((vehicle) => (
+                <VehicleCard
+                  key={vehicle.id}
+                  patente={vehicle.patente}
+                  marca={vehicle.marca}
+                  modelo={vehicle.modelo}
+                  anio={vehicle.anio}
+                  kilometraje={vehicle.kilometraje}
+                  estado={vehicle.estado}
+                  foto={vehicle.foto}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/vehicles/details",
+                      params: {
+                        id: vehicle.id,
+                      },
+                    })
+                  }
+                />
+              ))}
+
+              {filteredVehicles.length === 0 && (
+                <Text style={styles.empty}>
+                  No se encontraron vehículos.
+                </Text>
+              )}
+            </>
           )}
         </ScrollView>
 
-        <Pressable
-          style={styles.fab}
-          accessibilityRole="button"
-          accessibilityLabel="Agregar vehículo"
-          onPress={() =>
-            router.push("/vehicles/create" as any)
-          }
-        >
-          <Ionicons
-            name="add"
-            size={34}
-            color="white"
-          />
-        </Pressable>
+        {canManageVehicles && !loading && !loadError && (
+          <Pressable
+            style={styles.fab}
+            accessibilityRole="button"
+            accessibilityLabel="Agregar vehículo"
+            onPress={agregarVehiculo}
+          >
+            <Ionicons
+              name="add"
+              size={34}
+              color="white"
+            />
+          </Pressable>
+        )}
       </View>
     </GradientBackground>
   );
@@ -145,6 +236,19 @@ const styles = StyleSheet.create({
   list: {
     paddingTop: Theme.spacing.md,
     paddingBottom: 105,
+  },
+
+  loadingContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: Theme.spacing.xxl,
+    gap: Theme.spacing.md,
+  },
+
+  statusText: {
+    textAlign: "center",
+    color: Theme.colors.textSecondary,
+    fontSize: Theme.typography.body,
   },
 
   empty: {

@@ -1,3 +1,4 @@
+
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { User } from "../types/User";
@@ -59,6 +60,11 @@ const testAccounts: TestAccount[] = [
   },
 ];
 
+// Crear una copia independiente del usuario
+function cloneUser(user: User): User {
+  return { ...user };
+}
+
 // Iniciar sesión
 export async function login(
   correo: string,
@@ -77,7 +83,7 @@ export async function login(
     return null;
   }
 
-  const user = { ...account.user };
+  const user = cloneUser(account.user);
 
   await AsyncStorage.setItem(
     SESSION_KEY,
@@ -86,7 +92,7 @@ export async function login(
 
   currentUser = user;
 
-  return currentUser;
+  return cloneUser(currentUser);
 }
 
 // Recuperar sesión al iniciar la aplicación
@@ -113,18 +119,20 @@ export async function loadSession(): Promise<User | null> {
       return null;
     }
 
-    currentUser = { ...account.user };
+    currentUser = cloneUser(account.user);
 
-    return currentUser;
+    return cloneUser(currentUser);
   } catch {
     await AsyncStorage.removeItem(SESSION_KEY);
     return null;
   }
 }
 
-// Obtener usuario de la sesión actual
+// Obtener una copia independiente del usuario actual
 export function getCurrentUser(): User | null {
-  return currentUser;
+  return currentUser
+    ? cloneUser(currentUser)
+    : null;
 }
 
 // Comprobar si existe una sesión activa

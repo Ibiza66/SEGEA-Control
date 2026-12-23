@@ -25,7 +25,11 @@ import { User, UserRole } from "../../src/types/User";
 import { getVehicles } from "../../src/services/vehicle.service";
 import { getTasks } from "../../src/services/task.service";
 import { getEquipments } from "../../src/services/equipment.service";
-import { getInspections } from "../../src/services/inspection.service";
+import {
+  getVisibleInspections,
+  loadInspections,
+} from "../../src/services/inspection.service";
+import type { Inspection } from "../../src/types/Inspection";
 
 const roleNames: Record<UserRole, string> = {
   trabajador: "Trabajador",
@@ -37,32 +41,85 @@ const roleNames: Record<UserRole, string> = {
 export default function ProfileTab() {
   const insets = useSafeAreaInsets();
 
-  const [user, setUser] = useState<User | null>(
-    getCurrentUser()
-  );
-
-  const [closingSession, setClosingSession] =
-    useState(false);
-
+  const [sessionUser, setUser] = useState<User | null>(getCurrentUser());
+  const [storedInspections, setInspections] = useState<Inspection[]>([]);
+  const [loadingStats, setLoadingStats] = useState(true);
+  const [statsError, setStatsError] = useState("");
+  const [closingSession, setClosingSession] = useState(false);
   const logoutInProgress = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
-      setUser(getCurrentUser());
+      let active = true;
+      setUser(null);
+      setInspections([]);
+      setLoadingStats(true);
+      setStatsError("");
+
+      async function loadProfile() {
+        try {
+          const initialUser = getCurrentUser();
+          if (!initialUser?.activo) {
+            router.replace("/login");
+            return;
+          }
+
+          setUser(initialUser);
+          await loadInspections();
+          if (!active || logoutInProgress.current) return;
+
+          const currentUser = getCurrentUser();
+          if (
+            !currentUser?.activo ||
+            currentUser.id !== initialUser.id ||
+            currentUser.rol !== initialUser.rol
+          ) {
+            setUser(null);
+            setInspections([]);
+            if (!currentUser?.activo) {
+              router.replace("/login");
+            } else {
+              setStatsError("La sesión cambió durante la carga.");
+            }
+            return;
+          }
+
+          setUser(currentUser);
+          setInspections(getVisibleInspections());
+        } catch (error) {
+          console.error("Error al cargar el perfil:", error);
+          if (active) {
+            setInspections([]);
+            setStatsError("No se pudieron cargar las estadísticas.");
+          }
+        } finally {
+          if (active) setLoadingStats(false);
+        }
+      }
+
+      void loadProfile();
+      return () => {
+        active = false;
+      };
     }, [])
   );
 
-  const vehicles = getVehicles();
-  const tasks = getTasks();
-  const equipments = getEquipments();
-  const inspections = getInspections();
+  const currentUser = getCurrentUser();
+  const hasValidSession =
+    !!currentUser?.activo &&
+    !!sessionUser?.activo &&
+    currentUser.id === sessionUser.id &&
+    currentUser.rol === sessionUser.rol;
 
-  const ownInspections = inspections.filter(
-    (inspection) =>
-      inspection.trabajadorId === user?.id
-  );
-
+  const user = hasValidSession ? currentUser : null;
   const isWorker = user?.rol === "trabajador";
+  const vehicles = user && !isWorker ? getVehicles() : [];
+  const tasks = user && !isWorker ? getTasks() : [];
+  const equipments = user && !isWorker ? getEquipments() : [];
+  const inspections = hasValidSession ? storedInspections : [];
+  const ownInspections = inspections.filter(
+    (inspection) => inspection.trabajadorId === user?.id
+  );
 
   async function cerrarSesion() {
     if (logoutInProgress.current) return;
@@ -73,6 +130,7 @@ export default function ProfileTab() {
     try {
       await logout();
 
+      setInspections([]);
       setUser(null);
 
       router.replace("/login");
@@ -192,76 +250,82 @@ export default function ProfileTab() {
             : "Estadísticas generales"}
         </Text>
 
-        <View style={styles.statsContainer}>
-          {isWorker ? (
-            <>
-              <StatCard
-                icon="clipboard-outline"
-                title="Mis inspecciones"
-                value={ownInspections.length}
-              />
+        {loadingStats ? (
+          <Text style={styles.emptyText}>Cargando estadísticas...</Text>
+        ) : statsError ? (
+          <Text style={styles.emptyText}>{statsError}</Text>
+        ) : (
+          <View style={styles.statsContainer}>
+            {isWorker ? (
+              <>
+                <StatCard
+                  icon="clipboard-outline"
+                  title="Mis inspecciones"
+                  value={ownInspections.length}
+                />
 
-              <StatCard
-                icon="time-outline"
-                title="Pendientes"
-                value={
-                  ownInspections.filter(
-                    (item) =>
-                      item.estado === "Pendiente"
-                  ).length
-                }
-              />
+                <StatCard
+                  icon="time-outline"
+                  title="Pendientes"
+                  value={
+                    ownInspections.filter(
+                      (item) =>
+                        item.estado === "Pendiente"
+                    ).length
+                  }
+                />
 
-              <StatCard
-                icon="checkmark-circle-outline"
-                title="Aprobadas"
-                value={
-                  ownInspections.filter(
-                    (item) =>
-                      item.estado === "Aprobada"
-                  ).length
-                }
-              />
+                <StatCard
+                  icon="checkmark-circle-outline"
+                  title="Aprobadas"
+                  value={
+                    ownInspections.filter(
+                      (item) =>
+                        item.estado === "Aprobada"
+                    ).length
+                  }
+                />
 
-              <StatCard
-                icon="close-circle-outline"
-                title="Rechazadas"
-                value={
-                  ownInspections.filter(
-                    (item) =>
-                      item.estado === "Rechazada"
-                  ).length
-                }
-              />
-            </>
-          ) : (
-            <>
-              <StatCard
-                icon="car-sport"
-                title="Vehículos"
-                value={vehicles.length}
-              />
+                <StatCard
+                  icon="close-circle-outline"
+                  title="Rechazadas"
+                  value={
+                    ownInspections.filter(
+                      (item) =>
+                        item.estado === "Rechazada"
+                    ).length
+                  }
+                />
+              </>
+            ) : (
+              <>
+                <StatCard
+                  icon="car-sport"
+                  title="Vehículos"
+                  value={vehicles.length}
+                />
 
-              <StatCard
-                icon="clipboard"
-                title="Tareas"
-                value={tasks.length}
-              />
+                <StatCard
+                  icon="clipboard"
+                  title="Tareas"
+                  value={tasks.length}
+                />
 
-              <StatCard
-                icon="construct"
-                title="Equipos"
-                value={equipments.length}
-              />
+                <StatCard
+                  icon="construct"
+                  title="Equipos"
+                  value={equipments.length}
+                />
 
-              <StatCard
-                icon="search"
-                title="Inspecciones"
-                value={inspections.length}
-              />
-            </>
-          )}
-        </View>
+                <StatCard
+                  icon="search"
+                  title="Inspecciones"
+                  value={inspections.length}
+                />
+              </>
+            )}
+          </View>
+        )}
 
         <TouchableOpacity
           style={[

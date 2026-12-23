@@ -9,6 +9,12 @@ import {
   InspectionReviewStatus,
 } from "../types/Inspection";
 
+import {
+  isLegacyInspection,
+  canViewInspection,
+  filterVisibleInspections,
+} from "../utils/inspectionPermissions";
+
 import { VehicleInspection } from "../types/VehicleInspections";
 
 import {
@@ -26,9 +32,12 @@ import {
 } from "./inspectionWorkflowStorage.service";
 
 const STORAGE_KEY = "inspections";
+
 const MIGRATION_KEY = "inspections_migration_v1";
 const BACKUP_KEY = "vehicleInspections_backup_v1";
 
+const MIGRATION_V2_KEY = "inspections_migration_v2";
+const BACKUP_V2_KEY = "vehicleInspections_backup_v2";
 const RULES_VERSION = "1.0-provisional";
 
 interface EvaluationResult {
@@ -459,6 +468,112 @@ function prepareNewInspection(
   };
 }
 
+function validateLegacyInspection(
+  value: unknown
+): asserts value is VehicleInspection {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value)
+  ) {
+    throw new Error(
+      "Se encontró una inspección histórica inválida."
+    );
+  }
+
+  const legacy = value as Partial<VehicleInspection>;
+
+  if (
+    typeof legacy.id !== "string" ||
+    !legacy.id.trim()
+  ) {
+    throw new Error(
+      "Una inspección histórica no tiene un identificador válido."
+    );
+  }
+
+  const prefix = `Inspección histórica ${legacy.id}:`;
+
+  if (
+    typeof legacy.vehicleId !== "string" ||
+    !legacy.vehicleId.trim()
+  ) {
+    throw new Error(
+      `${prefix} vehículo inválido.`
+    );
+  }
+
+  if (typeof legacy.inspector !== "string") {
+    throw new Error(
+      `${prefix} inspector inválido.`
+    );
+  }
+
+  if (
+    typeof legacy.fecha !== "string" ||
+    !legacy.fecha.trim()
+  ) {
+    throw new Error(
+      `${prefix} fecha inválida.`
+    );
+  }
+
+  if (
+    legacy.estado !== "Pendiente" &&
+    legacy.estado !== "Aprobada" &&
+    legacy.estado !== "Rechazada"
+  ) {
+    throw new Error(
+      `${prefix} estado inválido.`
+    );
+  }
+
+  if (!Array.isArray(legacy.checklist)) {
+    throw new Error(
+      `${prefix} checklist inválido.`
+    );
+  }
+
+  for (const item of legacy.checklist) {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      typeof item.id !== "string" ||
+      !item.id.trim() ||
+      typeof item.descripcion !== "string" ||
+      !item.descripcion.trim() ||
+      typeof item.realizado !== "boolean"
+    ) {
+      throw new Error(
+        `${prefix} contiene un elemento de checklist inválido.`
+      );
+    }
+  }
+
+  if (
+    legacy.observaciones != null &&
+    typeof legacy.observaciones !== "string"
+  ) {
+    throw new Error(
+      `${prefix} observaciones inválidas.`
+    );
+  }
+
+  if (
+    legacy.fotos != null &&
+    (
+      !Array.isArray(legacy.fotos) ||
+      !legacy.fotos.every(
+        (foto) => typeof foto === "string"
+      )
+    )
+  ) {
+    throw new Error(
+      `${prefix} fotografías inválidas.`
+    );
+  }
+}
+
 // ==========================================
 // MIGRACIÓN DE INSPECCIONES ANTIGUAS
 // ==========================================
@@ -495,62 +610,128 @@ function convertLegacyInspection(
   };
 }
 
+
 async function migrateLegacyInspections() {
-  const migrated = await AsyncStorage.getItem(
-    MIGRATION_KEY
+  const migratedV2 = await AsyncStorage.getItem(
+    MIGRATION_V2_KEY
   );
 
-  if (migrated === "true") {
+  if (migratedV2 === "true") {
     return;
   }
+
+  const migratedV1 = await AsyncStorage.getItem(
+    MIGRATION_KEY
+  );
 
   await loadVehicleInspections();
 
   const legacyInspections =
     getVehicleInspections();
 
-  const existingBackup =
+  // Conservar el respaldo original V1.
+  const existingBackupV1 =
     await AsyncStorage.getItem(BACKUP_KEY);
 
-  if (existingBackup === null) {
+  if (existingBackupV1 === null) {
     await AsyncStorage.setItem(
       BACKUP_KEY,
       JSON.stringify(legacyInspections)
     );
   }
 
-  const previousInspections = [
-    ...inspections,
-  ];
+  // Crear un respaldo independiente para V2.
+  const existingBackupV2 =
+    await AsyncStorage.getItem(BACKUP_V2_KEY);
+
+  if (existingBackupV2 === null) {
+    await AsyncStorage.setItem(
+      BACKUP_V2_KEY,
+      JSON.stringify(legacyInspections)
+    );
+  }
+
+  // Validar todos los registros antes de modificar
+  // las inspecciones operacionales.
+  const legacyIds = new Set<string>();
 
   for (const legacy of legacyInspections) {
-    const alreadyExists = inspections.some(
+    validateLegacyInspection(legacy);
+
+    if (legacyIds.has(legacy.id)) {
+      throw new Error(
+        `Identificador histórico duplicado: ${legacy.id}.`
+      );
+    }
+
+    legacyIds.add(legacy.id);
+  }
+
+  // Preparar los registros faltantes sin modificar
+  // las inspecciones existentes.
+  const pendingInspections: Inspection[] = [];
+
+  for (const legacy of legacyInspections) {
+    const existingInspection = inspections.find(
       (inspection) =>
         inspection.legacyId === legacy.id ||
         inspection.id === `LEGACY-${legacy.id}`
     );
 
-    if (!alreadyExists) {
-      inspections.push(
-        convertLegacyInspection(legacy)
+    if (existingInspection) {
+      if (
+        existingInspection.origen !== "legacy" ||
+        existingInspection.legacyId !== legacy.id ||
+        existingInspection.vehicleId !== legacy.vehicleId
+      ) {
+        throw new Error(
+          `Conflicto de identidad durante la migración histórica: ${legacy.id}.`
+        );
+      }
+
+      continue;
+    }
+
+    pendingInspections.push(
+      convertLegacyInspection(legacy)
+    );
+  }
+
+  // Guardar únicamente si existen registros nuevos.
+  if (pendingInspections.length > 0) {
+    const previousInspections = [
+      ...inspections,
+    ];
+
+    inspections.push(
+      ...pendingInspections
+    );
+
+    try {
+      await saveInspections();
+    } catch (error) {
+      inspections.splice(
+        0,
+        inspections.length,
+        ...previousInspections
       );
+
+      throw error;
     }
   }
 
-  try {
-    await saveInspections();
-  } catch (error) {
-    inspections.splice(
-      0,
-      inspections.length,
-      ...previousInspections
+  // Mantener compatibilidad con la migración V1.
+  if (migratedV1 !== "true") {
+    await AsyncStorage.setItem(
+      MIGRATION_KEY,
+      "true"
     );
-
-    throw error;
   }
 
+  // Marcar V2 como completada solamente después
+  // de persistir correctamente los registros.
   await AsyncStorage.setItem(
-    MIGRATION_KEY,
+    MIGRATION_V2_KEY,
     "true"
   );
 }
@@ -613,6 +794,7 @@ export function getInspectionById(
     : undefined;
 }
 
+
 export function getInspectionsByVehicleId(
   vehicleId: string
 ): Inspection[] {
@@ -624,6 +806,52 @@ export function getInspectionsByVehicleId(
     )
     .map(cloneInspection);
 }
+
+// ==========================================
+// CONSULTAS AUTORIZADAS DE INSPECCIONES
+// ==========================================
+
+export function getVisibleInspections(): Inspection[] {
+  const user = getCurrentUser();
+
+  return filterVisibleInspections(
+    user,
+    getInspections()
+  );
+}
+
+export function getVisibleInspectionById(
+  id: string
+): Inspection | undefined {
+  const user = getCurrentUser();
+
+  if (!user?.activo) {
+    return undefined;
+  }
+
+  const inspection = getInspectionById(id);
+
+  if (
+    !inspection ||
+    !canViewInspection(user, inspection)
+  ) {
+    return undefined;
+  }
+
+  return inspection;
+}
+
+export function getVisibleInspectionsByVehicleId(
+  vehicleId: string
+): Inspection[] {
+  const user = getCurrentUser();
+
+  return filterVisibleInspections(
+    user,
+    getInspectionsByVehicleId(vehicleId)
+  );
+}
+
 
 export function getInspectionsByWorkerId(
   trabajadorId: string
@@ -926,9 +1154,16 @@ export async function updateInspection(
         "No se encontró la inspección."
       );
     }
-
     const previousInspection =
       inspections[index];
+
+    // Los registros históricos se conservan
+    // exclusivamente para consulta.
+    if (isLegacyInspection(previousInspection)) {
+      throw new Error(
+        "No se permite modificar ni revisar una inspección histórica."
+      );
+    }
 
     if (
       previousInspection.estado !==
@@ -940,6 +1175,8 @@ export async function updateInspection(
         "La inspección ya fue revisada."
       );
     }
+
+
 
     if (
       !sameOriginalInspection(

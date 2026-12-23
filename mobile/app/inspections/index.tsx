@@ -20,7 +20,7 @@ import { Inspection } from "../../src/types/Inspection";
 import { User } from "../../src/types/User";
 
 import {
-  getInspections,
+  getVisibleInspections,
   loadInspections,
 } from "../../src/services/inspection.service";
 
@@ -58,6 +58,7 @@ export default function InspectionsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -66,15 +67,12 @@ export default function InspectionsScreen() {
         setLoading(true);
         setError("");
         setInspections([]);
+        setUser(null);
 
         try {
-          const current = await getCurrentUser();
+          const initialUser = getCurrentUser();
 
-          if (!active) return;
-
-          setUser(current ?? null);
-
-          if (!current || !current.activo) {
+          if (!initialUser?.activo) {
             router.replace("/login");
             return;
           }
@@ -86,28 +84,41 @@ export default function InspectionsScreen() {
 
           if (!active) return;
 
-          const allInspections = getInspections();
+          const currentUser = getCurrentUser();
 
-          let visibleInspections: Inspection[] = [];
-
-          if (current.rol === "trabajador") {
-            visibleInspections = allInspections.filter(
-              (inspection) =>
-                inspection.trabajadorId === current.id
-            );
-          } else if (
-            current.rol === "inspector" ||
-            current.rol === "supervisor" ||
-            current.rol === "administrador"
+          // Verificar que la sesión no haya cambiado
+          // durante la carga de los registros.
+          if (
+            !currentUser?.activo ||
+            currentUser.id !== initialUser.id ||
+            currentUser.rol !== initialUser.rol
           ) {
-            visibleInspections = [...allInspections];
+            setUser(null);
+            setInspections([]);
+
+            if (!currentUser?.activo) {
+              router.replace("/login");
+            } else {
+              setError(
+                "La sesión cambió durante la carga. Vuelve a ingresar a esta pantalla."
+              );
+            }
+
+            return;
           }
+
+          // Consultar únicamente los registros
+          // autorizados para la sesión actual.
+          const visibleInspections =
+            getVisibleInspections();
 
           visibleInspections.sort(
             (a, b) =>
-              getDateValue(b.fecha) - getDateValue(a.fecha)
+              getDateValue(b.fecha) -
+              getDateValue(a.fecha)
           );
 
+          setUser(currentUser);
           setInspections(visibleInspections);
         } catch (error) {
           console.error(
@@ -116,6 +127,8 @@ export default function InspectionsScreen() {
           );
 
           if (active) {
+            setUser(null);
+            setInspections([]);
             setError(
               "No se pudieron cargar las inspecciones."
             );
@@ -127,7 +140,7 @@ export default function InspectionsScreen() {
         }
       }
 
-      cargarInspecciones();
+      void cargarInspecciones();
 
       return () => {
         active = false;
@@ -135,11 +148,24 @@ export default function InspectionsScreen() {
     }, [])
   );
 
+
+
+  const currentUser = getCurrentUser();
+
+  const hasValidSession =
+    !!currentUser?.activo &&
+    !!user?.activo &&
+    currentUser.id === user.id &&
+    currentUser.rol === user.rol;
+
   const isWorker = user?.rol === "trabajador";
 
   const vehicles = getVehicles();
 
-  const filtered = inspections.filter((inspection) => {
+  const filtered = (
+    hasValidSession ? inspections : []
+  ).filter((inspection) => {
+
     const text = search.trim().toLowerCase();
 
     const vehicle = vehicles.find(

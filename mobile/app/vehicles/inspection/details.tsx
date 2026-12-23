@@ -1,25 +1,157 @@
-import { useLocalSearchParams } from "expo-router";
+
+import { useCallback, useState } from "react";
 import {
+  Redirect,
+  useFocusEffect,
+  useLocalSearchParams,
+} from "expo-router";
+
+import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 
-import { getVehicleInspectionById } from "../../../src/services/vehicleInspection.service";
+import {
+  getVehicleInspectionById,
+  loadVehicleInspections,
+} from "../../../src/services/vehicleInspection.service";
+
+import { getCurrentUser } from "../../../src/services/auth.service";
+
+import type { VehicleInspection } from "../../../src/types/VehicleInspections";
+
+function canViewLegacyInspections() {
+  const user = getCurrentUser();
+
+  return (
+    !!user?.activo &&
+    (
+      user.rol === "administrador" ||
+      user.rol === "inspector"
+    )
+  );
+}
 
 export default function InspectionDetailsScreen() {
   const { inspectionId } = useLocalSearchParams<{
     inspectionId: string;
   }>();
 
-  const inspection =
-    getVehicleInspectionById(inspectionId);
+  const [inspection, setInspection] =
+    useState<VehicleInspection | undefined>();
 
-  if (!inspection) {
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+
+  const [authorized, setAuthorized] =
+    useState<boolean | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      setLoading(true);
+      setLoadError(false);
+      setInspection(undefined);
+      setAuthorized(null);
+
+      async function cargarInspeccion() {
+        const initialUser = getCurrentUser();
+
+        if (
+          !initialUser ||
+          !canViewLegacyInspections()
+        ) {
+          if (active) {
+            setAuthorized(false);
+            setLoading(false);
+          }
+
+          return;
+        }
+
+        try {
+          if (
+            typeof inspectionId !== "string" ||
+            !inspectionId.trim()
+          ) {
+            setAuthorized(true);
+            return;
+          }
+
+          await loadVehicleInspections();
+
+          if (!active) return;
+
+          const currentUser = getCurrentUser();
+
+          if (
+            !currentUser ||
+            !canViewLegacyInspections() ||
+            currentUser.id !== initialUser.id ||
+            currentUser.rol !== initialUser.rol
+          ) {
+            setAuthorized(false);
+            return;
+          }
+
+          setInspection(
+            getVehicleInspectionById(inspectionId)
+          );
+
+          setAuthorized(true);
+        } catch (error) {
+          console.error(
+            "Error al cargar inspección histórica:",
+            error
+          );
+
+          if (active) {
+            setInspection(undefined);
+            setLoadError(true);
+          }
+        } finally {
+          if (active) {
+            setLoading(false);
+          }
+        }
+      }
+
+      void cargarInspeccion();
+
+      return () => {
+        active = false;
+      };
+    }, [inspectionId])
+  );
+
+  if (
+    authorized === false ||
+    !canViewLegacyInspections()
+  ) {
+    return <Redirect href="/vehicles" />;
+  }
+
+  if (loading || loadError || !inspection) {
     return (
       <View style={styles.center}>
-        <Text>Inspección no encontrada.</Text>
+        {loading && (
+          <ActivityIndicator
+            size="large"
+            color="#005A9C"
+          />
+        )}
+
+        <Text style={styles.message}>
+          {loading
+            ? "Cargando inspección histórica..."
+            : loadError
+              ? "No se pudo cargar la inspección histórica."
+              : "Inspección no encontrada."}
+        </Text>
       </View>
     );
   }
@@ -33,40 +165,70 @@ export default function InspectionDetailsScreen() {
         Detalle de la inspección
       </Text>
 
+      <View style={styles.legacyNotice}>
+        <Text style={styles.legacyTitle}>
+          Registro histórico
+        </Text>
+
+        <Text style={styles.legacyText}>
+          Esta inspección pertenece al sistema anterior
+          y se conserva únicamente para consulta.
+          Sus datos no equivalen a una validación
+          del checklist actual.
+        </Text>
+      </View>
+
       <View style={styles.card}>
-        <Text style={styles.label}>Fecha</Text>
+        <Text style={styles.label}>Fecha original</Text>
+
         <Text style={styles.value}>
           {inspection.fecha}
         </Text>
 
-        <Text style={styles.label}>Inspector</Text>
-        <Text style={styles.value}>
-          {inspection.inspector}
+        <Text style={styles.label}>
+          Inspector registrado originalmente
         </Text>
 
-        <Text style={styles.label}>Estado</Text>
+        <Text style={styles.value}>
+          {inspection.inspector || "Sin información"}
+        </Text>
+
+        <Text style={styles.label}>
+          Estado original
+        </Text>
+
         <Text style={styles.value}>
           {inspection.estado}
         </Text>
       </View>
 
       <Text style={styles.section}>
-        Checklist
+        Checklist histórico
       </Text>
 
       <View style={styles.card}>
-        {inspection.checklist.map((item) => (
-          <Text
-            key={item.id}
-            style={styles.item}
-          >
-            {item.realizado ? "✅" : "⬜"} {item.descripcion}
-          </Text>
-        ))}
+        {(inspection.checklist ?? []).map(
+          (item, index) => (
+            <View
+              key={`${item.id}-${index}`}
+              style={styles.checklistItem}
+            >
+              <Text style={styles.item}>
+                {item.descripcion}
+              </Text>
+
+              <Text style={styles.originalResult}>
+                {item.realizado
+                  ? "Marcado originalmente"
+                  : "No marcado originalmente"}
+              </Text>
+            </View>
+          )
+        )}
       </View>
 
       <Text style={styles.section}>
-        Observaciones
+        Observaciones originales
       </Text>
 
       <View style={styles.card}>
@@ -90,6 +252,14 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    padding: 24,
+    gap: 16,
+  },
+
+  message: {
+    fontSize: 16,
+    color: "#666",
+    textAlign: "center",
   },
 
   title: {
@@ -123,9 +293,40 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
 
+  checklistItem: {
+    marginBottom: 16,
+  },
+
   item: {
     fontSize: 16,
-    marginBottom: 10,
+    marginBottom: 4,
+  },
+
+  originalResult: {
+    fontSize: 14,
+    color: "#666",
+  },
+
+  legacyNotice: {
+    backgroundColor: "#FFFBEB",
+    borderColor: "#F59E0B",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 20,
+  },
+
+  legacyTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#92400E",
+    marginBottom: 6,
+  },
+
+  legacyText: {
+    fontSize: 14,
+    color: "#92400E",
+    lineHeight: 20,
   },
 
   content: {

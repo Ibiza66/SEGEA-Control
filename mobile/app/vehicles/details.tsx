@@ -20,16 +20,19 @@ import GradientBackground from "../../src/components/layout/GradientBackground";
 import { Theme } from "../../src/theme/theme";
 
 import {
-  deleteVehicle,
   getVehicleById,
   getMaintenanceInfo,
   loadVehicles,
 } from "../../src/services/vehicle.service";
 
 import {
-  getInspectionsByVehicleId,
+  getVisibleInspectionsByVehicleId,
+  getVisibleInspectionById,
   loadInspections,
 } from "../../src/services/inspection.service";
+
+import type { Inspection } from "../../src/types/Inspection";
+import type { User } from "../../src/types/User";
 
 import {
   getMaintenancesByVehicleId,
@@ -55,69 +58,132 @@ export default function VehicleDetailsScreen() {
 
   const [vehicle, setVehicle] = useState(() => getVehicleById(id));
 
-  const [inspections, setInspections] = useState(
-  vehicle
-    ? getInspectionsByVehicleId(vehicle.id)
-    : []
-);
 
-const [loadingInspections, setLoadingInspections] =
-  useState(true);
+  const [storedInspections, setInspections] =
+    useState<Inspection[]>([]);
 
-const [inspectionError, setInspectionError] =
-  useState(false);
+  const [inspectionSession, setInspectionSession] =
+    useState<User | null>(null);
+
+  const [loadingInspections, setLoadingInspections] =
+    useState(true);
+
+  const [inspectionError, setInspectionError] =
+    useState(false);
 
   useFocusEffect(
-  useCallback(() => {
-    let active = true;
+    useCallback(() => {
+      let active = true;
 
-    async function cargar() {
-      setLoadingInspections(true);
-      setInspectionError(false);
+      async function cargar() {
+        setLoadingInspections(true);
+        setInspectionError(false);
+        setInspections([]);
+        setInspectionSession(null);
 
-      try {
-        await loadVehicles();
-        const currentVehicle = getVehicleById(id);
-        if (active) setVehicle(currentVehicle);
-        await loadInspections();
+        try {
+          const initialUser = getCurrentUser();
 
-        if (active) {
-          setInspections(
-            currentVehicle
-              ? [...getInspectionsByVehicleId(currentVehicle.id)]
-              : []
+          if (!initialUser?.activo) {
+            router.replace("/login");
+            return;
+          }
+
+          await loadVehicles();
+
+          if (!active) return;
+
+          const currentVehicle = getVehicleById(id);
+
+          setVehicle(currentVehicle);
+
+          if (!currentVehicle) return;
+
+          await loadInspections();
+
+          if (!active) return;
+
+          const currentUser = getCurrentUser();
+
+          if (
+            !currentUser?.activo ||
+            currentUser.id !== initialUser.id ||
+            currentUser.rol !== initialUser.rol
+          ) {
+            if (!currentUser?.activo) {
+              router.replace("/login");
+            } else {
+              setInspectionError(true);
+            }
+
+            return;
+          }
+
+          const visibleInspections =
+            getVisibleInspectionsByVehicleId(
+              currentVehicle.id
+            );
+
+          setInspectionSession(currentUser);
+          setInspections(visibleInspections);
+        } catch (error) {
+          console.error(
+            "Error al cargar inspecciones:",
+            error
           );
-        }
-      } catch (error) {
-        console.error(
-          "Error al cargar inspecciones:",
-          error
-        );
 
-        if (active) {
-          setInspectionError(true);
-        }
-      } finally {
-        if (active) {
-          setLoadingInspections(false);
+          if (active) {
+            setInspections([]);
+            setInspectionSession(null);
+            setInspectionError(true);
+          }
+        } finally {
+          if (active) {
+            setLoadingInspections(false);
+          }
         }
       }
-    }
 
-    cargar();
+      void cargar();
 
-    return () => {
-      active = false;
-    };
-  }, [id])
-);
+      return () => {
+        active = false;
+      };
+    }, [id])
+  );
+
+  const inspectionUser = getCurrentUser();
+
+  const hasValidInspectionSession =
+    !!inspectionUser?.activo &&
+    !!inspectionSession?.activo &&
+    inspectionUser.id === inspectionSession.id &&
+    inspectionUser.rol === inspectionSession.rol;
+
+  const inspections =
+    hasValidInspectionSession
+      ? storedInspections.filter(
+          (inspection) =>
+            inspection.vehicleId === id
+        )
+      : [];
+
+
 
   const [maintenanceHistory, setMaintenanceHistory] = useState<Maintenance[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [historyError, setHistoryError] = useState(false);
-  const user = getCurrentUser();
-  const canViewHistory = !!user?.activo && user.rol === "administrador";
+const user = getCurrentUser();
 
+const canManageVehicles =
+  !!user?.activo &&
+  user.rol === "administrador";
+
+const canInspectVehicle =
+  !!user?.activo &&
+  user.rol === "trabajador";
+
+const canViewHistory = canManageVehicles;
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -154,39 +220,57 @@ const [inspectionError, setInspectionError] =
         ? Theme.colors.warning
         : Theme.colors.danger;
 
-  const eliminarVehiculo = () => {
-    Alert.alert(
-      "Eliminar vehículo",
-      `¿Desea eliminar el vehículo ${vehicle?.patente}?`,
-      [
-        {
-          text: "Cancelar",
-          style: "cancel",
-        },
-        {
-          text: "Eliminar",
-          style: "destructive",
-          onPress: async () => {
-            if (vehicle) {
-              await deleteVehicle(vehicle.id);
 
-              Alert.alert(
-                "Éxito",
-                "Vehículo eliminado correctamente",
-                [
-                  {
-                    text: "OK",
-                    onPress: () =>
-                      router.replace("/vehicles"),
-                  },
-                ]
-              );
-            }
-          },
-        },
-      ]
+const editarVehiculo = () => {
+  const currentUser = getCurrentUser();
+
+  if (
+    !currentUser?.activo ||
+    currentUser.rol !== "administrador"
+  ) {
+    Alert.alert(
+      "Acceso restringido",
+      "Solo un administrador puede editar vehículos."
     );
-  };
+
+    return;
+  }
+
+  if (!vehicle) return;
+
+  router.push({
+    pathname: "/vehicles/edit",
+    params: {
+      id: vehicle.id,
+    },
+  });
+};
+
+const realizarInspeccion = () => {
+  const currentUser = getCurrentUser();
+
+  if (
+    !currentUser?.activo ||
+    currentUser.rol !== "trabajador"
+  ) {
+    Alert.alert(
+      "Acceso restringido",
+      "Solo un trabajador activo puede realizar una inspección."
+    );
+
+    return;
+  }
+
+  if (!vehicle) return;
+
+  router.push({
+    pathname: "/check-in/checklist/vehicle",
+    params: {
+      id: String(vehicle.id),
+    },
+  });
+};
+
 
   if (!vehicle) {
     return (
@@ -357,10 +441,14 @@ const [inspectionError, setInspectionError] =
                   key={record.id}
                   style={[styles.historyItem, index > 0 && styles.historySeparator]}
                   accessibilityRole="button"
+
+
                   onPress={() => router.push({
                     pathname: "/maintenance/details",
                     params: { id: record.id },
                   })}
+
+
                 >
                   <View style={styles.historyHeader}>
                     <View
@@ -471,7 +559,7 @@ const [inspectionError, setInspectionError] =
             </Text>
           ) : inspections.length === 0 ? (
             <Text style={styles.observation}>
-              Este vehículo aún no tiene inspecciones.
+              No hay inspecciones disponibles para consultar.
             </Text>
           ) : (
             inspections.map((inspection) => {
@@ -486,14 +574,52 @@ const [inspectionError, setInspectionError] =
                 <Pressable
                   key={inspection.id}
                   style={styles.inspectionItem}
-                  onPress={() =>
+
+                  onPress={() => {
+                    const currentUser = getCurrentUser();
+
+                    if (
+                      !currentUser?.activo ||
+                      !inspectionSession ||
+                      currentUser.id !== inspectionSession.id ||
+                      currentUser.rol !== inspectionSession.rol
+                    ) {
+                      setInspections([]);
+                      setInspectionSession(null);
+
+                      Alert.alert(
+                        "Acceso restringido",
+                        "La sesión cambió. Vuelve a ingresar."
+                      );
+
+                      return;
+                    }
+
+                    const visibleInspection =
+                      getVisibleInspectionById(
+                        inspection.id
+                      );
+
+                    if (
+                      !visibleInspection ||
+                      visibleInspection.vehicleId !== id
+                    ) {
+                      Alert.alert(
+                        "Inspección no disponible",
+                        "No puedes consultar este registro."
+                      );
+
+                      return;
+                    }
+
                     router.push({
                       pathname: "/inspections/[id]",
                       params: {
-                        id: inspection.id,
+                        id: visibleInspection.id,
                       },
-                    })
-                  }
+                    });
+                  }}
+
                 >
                   <View style={styles.inspectionHeader}>
                     <Text style={styles.inspectionDate}>
@@ -555,64 +681,43 @@ const [inspectionError, setInspectionError] =
           </Text>
         </View>
 
-        <Pressable
-          style={[styles.button, styles.inspectButton]}
-          onPress={() =>
-  router.push({
-    pathname: "/check-in/checklist/vehicle",
-    params: {
-      id: String(vehicle.id),
-    },
-  })
-}
-        >
-          <Ionicons
-            name="clipboard-outline"
-            size={22}
-            color="white"
-          />
 
-          <Text style={styles.buttonText}>
-            Realizar inspección
-          </Text>
-        </Pressable>
+        {canInspectVehicle && (
+          <Pressable
+            style={[styles.button, styles.inspectButton]}
+            accessibilityRole="button"
+            onPress={realizarInspeccion}
+          >
+            <Ionicons
+              name="clipboard-outline"
+              size={22}
+              color="white"
+            />
 
-        <Pressable
-          style={[styles.button, styles.editButton]}
-          onPress={() =>
-            router.push({
-              pathname: "/vehicles/edit",
-              params: {
-                id: vehicle.id,
-              },
-            })
-          }
-        >
-          <Ionicons
-            name="create-outline"
-            size={22}
-            color="white"
-          />
+            <Text style={styles.buttonText}>
+              Realizar check-in
+            </Text>
+          </Pressable>
+        )}
 
-          <Text style={styles.buttonText}>
-            Editar vehículo
-          </Text>
-        </Pressable>
+        {canManageVehicles && (
+          <Pressable
+            style={[styles.button, styles.editButton]}
+            accessibilityRole="button"
+            onPress={editarVehiculo}
+          >
+            <Ionicons
+              name="create-outline"
+              size={22}
+              color="white"
+            />
 
-        <Pressable
-          style={[styles.button, styles.deleteButton]}
-          onPress={eliminarVehiculo}
-        >
-          <Ionicons
-            name="trash-outline"
-            size={22}
-            color="white"
-          />
+            <Text style={styles.buttonText}>
+              Editar vehículo
+            </Text>
+          </Pressable>
+        )}
 
-          <Text style={styles.buttonText}>
-            Eliminar vehículo
-          </Text>
-        </Pressable>
       </ScrollView>
     </GradientBackground>
   );
@@ -784,10 +889,6 @@ const styles = StyleSheet.create({
 
   inspectButton: {
     backgroundColor: "#16A34A",
-  },
-
-  deleteButton: {
-    backgroundColor: "#DC2626",
   },
 
   buttonText: {

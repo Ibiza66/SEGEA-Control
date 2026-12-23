@@ -1,9 +1,18 @@
+
 import { router, type Href } from "expo-router";
 import * as Haptics from "expo-haptics";
 
 import DashboardCard from "@/src/components/cards/DashboardCard";
 import { Theme } from "@/src/theme/theme";
-import { UserRole } from "@/src/types/User";
+import type { UserRole } from "@/src/types/User";
+
+import {
+  getCurrentUser,
+} from "@/src/services/auth.service";
+
+import {
+  canAccessReports,
+} from "@/src/utils/reportPermissions";
 
 interface QuickActionsProps {
   role?: UserRole;
@@ -12,7 +21,13 @@ interface QuickActionsProps {
 export default function QuickActions({
   role,
 }: QuickActionsProps) {
-  if (!role) {
+  const user = getCurrentUser();
+
+  if (
+    !role ||
+    !user?.activo ||
+    user.rol !== role
+  ) {
     return null;
   }
 
@@ -24,6 +39,28 @@ export default function QuickActions({
   const canAccessManagement =
     isInspector || isSupervisor || isAdmin;
 
+  const canShowReports =
+    canAccessReports(user);
+
+  const reportTitle = isWorker
+    ? "Mis reportes"
+    : isSupervisor
+      ? "Reportes operacionales"
+      : isAdmin
+        ? "Reportes generales"
+        : "Reportes";
+
+  const reportDescription = isWorker
+    ? "Consulta y exporta tus inspecciones"
+    : isInspector
+      ? "Consulta inspecciones actuales e históricas"
+      : isSupervisor
+        ? "Consulta inspecciones operacionales"
+        : "Consulta y exporta información general";
+
+  const initialUserId = user.id;
+  const initialUserRole = user.rol;
+
   async function navigate(route: Href) {
     try {
       await Haptics.selectionAsync();
@@ -32,6 +69,23 @@ export default function QuickActions({
         "No se pudo activar la vibración:",
         error
       );
+    }
+
+    const currentUser = getCurrentUser();
+
+    if (
+      !currentUser?.activo ||
+      currentUser.id !== initialUserId ||
+      currentUser.rol !== initialUserRole
+    ) {
+      return;
+    }
+
+    if (
+      route === "/reports" &&
+      !canAccessReports(currentUser)
+    ) {
+      return;
     }
 
     router.push(route);
@@ -100,10 +154,10 @@ export default function QuickActions({
         />
       )}
 
-      {canAccessManagement && (
+      {canShowReports && (
         <DashboardCard
-          title="Reportes"
-          description="Consulta y exporta reportes"
+          title={reportTitle}
+          description={reportDescription}
           icon="bar-chart"
           iconColor={Theme.colors.info}
           iconBackground="#E6F7FF"

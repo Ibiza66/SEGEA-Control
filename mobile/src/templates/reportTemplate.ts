@@ -1,549 +1,713 @@
-import { Vehicle } from "../types/Vehicle";
-import { Task } from "../types/Task";
-import { Inspection } from "../types/Inspection";
-import { Member } from "../types/Member";
+import type { Vehicle } from "../types/Vehicle";
+import type { Task } from "../types/Task";
+import type { Inspection } from "../types/Inspection";
+import type { Member } from "../types/Member";
+
+import type { ReportScope } from "../utils/reportPermissions";
+import { isLegacyInspection } from "../utils/inspectionPermissions";
+
+function escapeHTML(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Preserve date-only values; convert timestamps to continental Chile time.
+function formatDate(value: string | Date, includeTime = false): string {
+  if (typeof value === "string") {
+    const local = /^(\d{2})-(\d{2})-(\d{4})$/.exec(value);
+    if (local) return escapeHTML(value);
+    const isoDay = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (isoDay) return escapeHTML(`${isoDay[3]}-${isoDay[2]}-${isoDay[1]}`);
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return escapeHTML(value || "No registrada");
+  }
+
+  const day = new Intl.DateTimeFormat("es-CL", {
+    timeZone: "America/Santiago",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).formatToParts(date);
+  const part = (type: string) => day.find((p) => p.type === type)?.value ?? "";
+  const label = `${part("day")}-${part("month")}-${part("year")}`;
+  if (!includeTime) return escapeHTML(label);
+
+  const time = new Intl.DateTimeFormat("es-CL", {
+    timeZone: "America/Santiago",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+  return escapeHTML(`${label} · ${time} h`);
+}
+
+function getInspectorLabel(i: Inspection): string {
+  if (isLegacyInspection(i)) return i.inspector || "No registrado";
+
+  if (i.inspectorId?.trim() && i.fechaRevision &&
+      !Number.isNaN(new Date(i.fechaRevision).getTime())) {
+    return i.inspectorNombre || i.inspector || "Inspector no identificado";
+  }
+
+  if (i.estado !== "Pendiente" || i.estadoRevision === "Revisada") {
+    return "Revisión sin trazabilidad";
+  }
+
+  return "Pendiente de revisión";
+}
+
+function getPriorityLabel(priority: Task["prioridad"]): string {
+  const labels: Record<Task["prioridad"], string> = {
+    alta: "Alta", media: "Media", baja: "Baja",
+  };
+  return escapeHTML(labels[priority] ?? priority);
+}
+
+function getStatusHTML(status: string): string {
+  let className = "badge-neutral";
+  const labels: Record<string, string> = {
+    pendiente: "Pendiente",
+    en_proceso: "En proceso",
+    completada: "Completada",
+  };
+  const label = labels[status] ?? status;
+
+  switch (status) {
+    case "completada":
+    case "Activo":
+    case "Aprobada":
+      className = "badge-success";
+      break;
+
+    case "pendiente":
+    case "Mantenimiento":
+    case "Pendiente":
+      className = "badge-warning";
+      break;
+
+    case "en_proceso":
+      className = "badge-info";
+      break;
+
+    case "Fuera de servicio":
+    case "Rechazada":
+      className = "badge-danger";
+      break;
+  }
+
+  return `
+    <span class="badge ${className}">
+      ${escapeHTML(label)}
+    </span>
+  `;
+}
+
+function summaryCard(
+  title: string,
+  value: number
+): string {
+  return `
+    <div class="card">
+      <div class="card-title">
+        ${escapeHTML(title)}
+      </div>
+      <div class="card-value">
+        ${value}
+      </div>
+    </div>
+  `;
+}
+
+function emptyRow(columns: number): string {
+  return `
+    <tr>
+      <td colspan="${columns}" class="empty">
+        No hay registros disponibles.
+      </td>
+    </tr>
+  `;
+}
 
 export function buildReportHTML(
   vehicles: Vehicle[],
   tasks: Task[],
   inspections: Inspection[],
-  members: Member[]){
-  const pendientes = inspections.filter(
-    i => i.estado === "Pendiente"
+  members: Member[],
+  scope: ReportScope
+): string {
+  const isGeneral = scope === "general";
+
+  const titles: Record<ReportScope, string> = {
+    personal: "REPORTE PERSONAL DE INSPECCIONES",
+    inspections: "REPORTE DE INSPECCIONES",
+    operational: "REPORTE OPERACIONAL",
+    general: "REPORTE GENERAL",
+  };
+
+  const descriptions: Record<ReportScope, string> = {
+    personal:
+      "Este informe contiene las inspecciones propias disponibles para el usuario.",
+
+    inspections:
+      "Este informe contiene las inspecciones actuales e históricas autorizadas.",
+
+    operational:
+      "Este informe contiene las inspecciones operacionales actuales autorizadas.",
+
+    general:
+      "Este informe presenta los registros disponibles de vehículos, tareas, inspecciones y personal.",
+  };
+
+  const currentInspections = inspections.filter(
+    (i) => !isLegacyInspection(i)
+  );
+
+  const pendientes = currentInspections.filter(
+    (i) => i.estado === "Pendiente"
   ).length;
 
-  const aprobadas = inspections.filter(
-    i => i.estado === "Aprobada"
+  const aprobadas = currentInspections.filter(
+    (i) => i.estado === "Aprobada"
   ).length;
 
-  const rechazadas = inspections.filter(
-    i => i.estado === "Rechazada"
+  const rechazadas = currentInspections.filter(
+    (i) => i.estado === "Rechazada"
   ).length;
-function getVehicle(id: string): Vehicle | undefined {
-  return vehicles.find((v) => v.id === id);
-}
-function getEstadoVehiculoHTML(estado: string) {
-  switch (estado) {
-    case "Activo":
-      return `<span class="badge badge-success">🟢 Activo</span>`;
 
-    case "Mantenimiento":
-      return `<span class="badge badge-warning">🟡 Mantenimiento</span>`;
+  const historicas = inspections.filter(
+    isLegacyInspection
+  ).length;
 
-    case "Fuera de servicio":
-      return `<span class="badge badge-danger">🔴 Fuera de servicio</span>`;
+  const actuales =
+    inspections.length - historicas;
 
-    default:
-      return estado;
+  const activos = vehicles.filter(
+    (v) => v.estado === "Activo"
+  ).length;
+
+  const enMantencion = vehicles.filter(
+    (v) => v.estado === "Mantenimiento"
+  ).length;
+
+  const fueraServicio = vehicles.filter(
+    (v) => v.estado === "Fuera de servicio"
+  ).length;
+
+  function percentage(value: number): string {
+    return vehicles.length
+      ? ((value / vehicles.length) * 100).toFixed(1)
+      : "0";
   }
-}
-function getEstadoInspeccionHTML(estado: string) {
-  switch (estado) {
-    case "Aprobada":
-      return `<span class="badge badge-success">🟢 Aprobada</span>`;
 
-    case "Pendiente":
-      return `<span class="badge badge-warning">🟡 Pendiente</span>`;
+  function getVehicleLabel(
+    inspection: Inspection
+  ): string {
+    if (isGeneral) {
+      const vehicle = vehicles.find(
+        (v) => v.id === inspection.vehicleId
+      );
 
-    case "Rechazada":
-      return `<span class="badge badge-danger">🔴 Rechazada</span>`;
+      if (vehicle) {
+        return `
+          ${escapeHTML(vehicle.marca)}
+          ${escapeHTML(vehicle.modelo)}
+          <br/>
+          ${escapeHTML(vehicle.patente)}
+        `;
+      }
+    }
 
-    default:
-      return estado;
+    return escapeHTML(inspection.vehicleId);
   }
-}
-const activos = vehicles.filter(v => v.estado === "Activo").length;
-const enMantencion = vehicles.filter(v => v.estado === "Mantenimiento").length;
-const fueraServicio = vehicles.filter(v => v.estado === "Fuera de servicio").length;
+
+  const generatedAt = escapeHTML(
+    new Date().toLocaleString("es-CL")
+  );
+
   return `
 <!DOCTYPE html>
-
-<html>
-
+<html lang="es">
 <head>
-
 <meta charset="UTF-8"/>
 
 <style>
+  * {
+    box-sizing: border-box;
+  }
 
-body{
-font-family:Arial,sans-serif;
-padding:35px;
-color:#222;
-}
+  body {
+    font-family: Arial, sans-serif;
+    padding: 20px;
+    color: #1E293B;
+    font-size: 13px;
+  }
 
-.header{
-text-align:center;
-margin-bottom:30px;
-}
+  .header {
+    text-align: center;
+    margin-bottom: 18px;
+  }
 
-.logo{
-font-size:42px;
-font-weight:bold;
-color:#0B5FA5;
-letter-spacing:1px;
-}
+  .top-bar {
+    background: #0B5FA5;
+    height: 8px;
+    border-radius: 10px;
+    margin-bottom: 24px;
+  }
 
-.subtitle{
-color:#666;
-margin-top:5px;
-}
+  .logo {
+    font-size: 28px;
+    font-weight: bold;
+    color: #0B5FA5;
+  }
 
-h2{
-background:#0B5FA5;
-color:white;
-padding:14px 18px;
-margin-top:35px;
-border-radius:8px;
-font-size:24px;
-}
+  .subtitle {
+    color: #64748B;
+    margin-top: 8px;
+  }
 
-table{
-width:100%;
-border-collapse:collapse;
-margin-top:15px;
-margin-bottom:20px;
-box-shadow:0 2px 8px rgba(0,0,0,.08);
-}
+  .company {
+    color: #0B5FA5;
+    font-size: 20px;
+    font-weight: bold;
+    margin-top: 12px;
+  }
 
-th{
-background:#0B5FA5;
-color:white;
-padding:12px;
-border:1px solid #E5E7EB;
-font-size:14px;
-text-transform:uppercase;
-letter-spacing:0.5px;
-}
+  .date {
+    color: #64748B;
+    font-size: 12px;
+    margin-top: 12px;
+  }
 
-td{
-padding:10px;
-border:1px solid #DDD;
-font-size:13px;
-vertical-align:middle;
-}
+  .intro {
+    background: #EEF6FD;
+    border-left: 6px solid #0B5FA5;
+    padding: 16px;
+    border-radius: 8px;
+    margin-bottom: 24px;
+    line-height: 1.6;
+  }
 
-tbody tr:hover{
-background:#EEF6FD;
-}
+  h2 {
+    background: #0B5FA5;
+    color: white;
+    padding: 12px 16px;
+    margin-top: 18px;
+    border-radius: 6px;
+    font-size: 20px;
+    page-break-after: avoid;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 14px;
+    margin-bottom: 20px;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    page-break-inside: avoid;
+  }
+
+  th {
+    background: #0B5FA5;
+    color: white;
+    padding: 10px;
+    border: 1px solid #E5E7EB;
+    font-size: 12px;
+    text-align: left;
+  }
+
+  td {
+    padding: 7px;
+    border: 1px solid #DDE4EB;
+    font-size: 12px;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+  }
+
+  tbody tr:nth-child(even) {
+    background: #F8FAFC;
+  }
+
+  .summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+
+  .card {
+    width: 31%;
+    background: #F5F9FC;
+    border: 1px solid #D6E4F0;
+    border-left: 6px solid #0B5FA5;
+    border-radius: 8px;
+    padding: 10px;
+    page-break-inside: avoid;
+  }
+
+  .card-title {
+    color: #64748B;
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+
+  .card-value {
+    color: #0B5FA5;
+    font-size: 25px;
+    font-weight: bold;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 5px 8px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: bold;
+  }
+
+  .badge-success {
+    background: #D4EDDA;
+    color: #155724;
+  }
+
+  .badge-warning {
+    background: #FFF3CD;
+    color: #856404;
+  }
+
+  .badge-danger {
+    background: #F8D7DA;
+    color: #721C24;
+  }
+
+  .badge-info {
+    background: #DBEAFE;
+    color: #1D4ED8;
+  }
+
+  .badge-neutral {
+    background: #E2E8F0;
+    color: #475569;
+  }
+
+  .center {
+    text-align: center;
+  }
+
+  .empty {
+    text-align: center;
+    color: #64748B;
+    padding: 20px;
+  }
+
+  .historical-note {
+    background: #FFF7E6;
+    border-left: 4px solid #D97706;
+    padding: 12px;
+    margin-bottom: 16px;
+    line-height: 1.5;
+  }
 
 
-
-.card{
-background:#F5F9FC;
-border:1px solid #D6E4F0;
-border-left:8px solid #0B5FA5;
-border-radius:8px;
-padding:12px;
-min-height:65px;
-display:flex;
-flex-direction:column;
-justify-content:center;
-}
-
-.card-title{
-font-size:14px;
-color:#666;
-margin-bottom:4px;
-}
-
-.card-value{
-font-size:24px;
-font-weight:bold;
-color:#0B5FA5;
-}
-.badge{
-display:inline-block;
-padding:6px 14px;
-border-radius:20px;
-font-size:12px;
-font-weight:bold;
-text-align:center;
-min-width:150px;
-box-sizing:border-box;
-}
-
-.badge-success{
-background:#D4EDDA;
-color:#155724;
-}
-.center{
-text-align:center;
-}
-.badge-warning{
-background:#FFF3CD;
-color:#856404;
-}
-
-.badge-danger{
-background:#F8D7DA;
-color:#721C24;
-}
-.footer{
-margin-top:60px;
-padding-top:20px;
-text-align:center;
-font-size:12px;
-color:#777;
-line-height:1.6;
-}
-.page-break{
-  page-break-before: always;
-}
- 
-
+  .footer {
+    border-top: 1px solid #DDE4EB;
+    margin-top: 35px;
+    padding-top: 16px;
+    text-align: center;
+    color: #64748B;
+    font-size: 11px;
+    line-height: 1.6;
+  }
 </style>
-
 </head>
 
 <body>
 
 <div class="header">
+  <div class="top-bar"></div>
 
-<div
-style="
-background:#0B5FA5;
-height:8px;
-margin-bottom:30px;
-border-radius:10px;
-">
+  <div class="logo">
+    ${escapeHTML(titles[scope])}
+  </div>
+
+  <div class="subtitle">
+    Sistema de Gestión de Flota
+  </div>
+
+  <div class="company">SEGEA</div>
+
+  <div class="date">
+    Generado el ${generatedAt}
+  </div>
 </div>
 
-<div class="logo">
-REPORTE GENERAL
+<div class="intro">
+  <strong>Resumen del informe</strong>
+  <br/><br/>
+  ${escapeHTML(descriptions[scope])}
 </div>
 
-<div class="subtitle">
-Informe Ejecutivo • Sistema de Gestión de Flota
-</div>
+<h2>Resumen</h2>
 
-<div
-style="
-font-size:20px;
-font-weight:bold;
-margin-top:5px;
-color:#0B5FA5;
-">
-SEGEA
-</div>
+<div class="summary">
 
-<div
-style="
-margin-top:15px;
-font-size:13px;
-color:#777;
-">
-Generado el ${new Date().toLocaleString("es-CL")}
-</div>
+  ${
+    isGeneral
+      ? `
+        ${summaryCard("Vehículos", vehicles.length)}
+        ${summaryCard("Tareas", tasks.length)}
+        ${summaryCard("Personal", members.length)}
+      `
+      : ""
+  }
 
-</div>
-<div
-style="
-background:#EEF6FD;
-border-left:6px solid #0B5FA5;
-padding:18px;
-border-radius:8px;
-margin-bottom:25px;
-">
+  ${summaryCard("Inspecciones", inspections.length)}
+  ${summaryCard("Inspecciones actuales", actuales)}
+  ${summaryCard("Actuales pendientes", pendientes)}
+  ${summaryCard("Actuales aprobadas", aprobadas)}
+  ${summaryCard("Actuales rechazadas", rechazadas)}
 
-<strong>Resumen Ejecutivo</strong><br><br>
-
-Este informe presenta el estado actual de la flota registrada
-en el sistema SEGEA, incluyendo vehículos, tareas,
-inspecciones y personal asociado.
+  ${
+    scope === "general" || scope === "inspections"
+      ? summaryCard("Inspecciones históricas", historicas)
+      : ""
+  }
 
 </div>
 
-<h2>Resumen General</h2>
-
-<table style="width:100%; border-collapse:separate; border-spacing:18px; border:none;">
-
-<tr>
-
-<td style="width:50%; border:none;">
-
-<div class="card">
-<div class="card-title">🚗 Vehículos</div>
-<div class="card-value">${vehicles.length}</div>
-</div>
-
-</td>
-
-<td style="width:50%; border:none;">
-
-<div class="card">
-<div class="card-title">📋 Tareas</div>
-<div class="card-value">${tasks.length}</div>
-</div>
-
-</td>
-
-</tr>
-
-<tr>
-
-<td style="border:none;">
-
-<div class="card">
-<div class="card-title">📋 Inspecciones</div>
-<div class="card-value">${inspections.length}</div>
-</div>
-
-</td>
-
-<td style="border:none;">
-
-<div class="card">
-<div class="card-title">👷 Personal</div>
-<div class="card-value">${members.length}</div>
-</div>
-
-</td>
-
-</tr>
-
-<tr>
-
-<td style="border:none;">
-
-<div class="card">
-<div class="card-title">🟡 Pendientes</div>
-<div class="card-value">${pendientes}</div>
-</div>
-
-</td>
-
-<td style="border:none;">
-
-<div class="card">
-<div class="card-title">🟢 Aprobadas</div>
-<div class="card-value">${aprobadas}</div>
-</div>
-
-</td>
-
-</tr>
-
-<tr>
-
-<td colspan="2" style="border:none;">
-
-<div class="card">
-<div class="card-title">🔴 Rechazadas</div>
-<div class="card-value">${rechazadas}</div>
-</div>
-
-</td>
-
-</tr>
-
-</table>
-<h2>Estado de la Flota</h2>
+${
+  isGeneral
+    ? `
+<h2>Estado de la flota</h2>
 
 <table>
+  <thead>
+    <tr>
+      <th>Estado</th>
+      <th>Cantidad</th>
+      <th>Porcentaje</th>
+    </tr>
+  </thead>
 
-<tr>
-<th>Estado</th>
-<th>Cantidad</th>
-<th>Porcentaje</th>
-</tr>
+  <tbody>
+    <tr>
+      <td>Activos</td>
+      <td class="center">${activos}</td>
+      <td class="center">${percentage(activos)}%</td>
+    </tr>
 
-<tr>
-<td>🟢 Activos</td>
-<td class="center">${activos}</td>
-<td class="center">
-${vehicles.length ? ((activos / vehicles.length) * 100).toFixed(1) : 0}%
-</td>
-</tr>
+    <tr>
+      <td>En mantenimiento</td>
+      <td class="center">${enMantencion}</td>
+      <td class="center">${percentage(enMantencion)}%</td>
+    </tr>
 
-<tr>
-<td>🟡 En mantenimiento</td>
-<td class="center">${enMantencion}</td>
-<td class="center">
-${vehicles.length ? ((enMantencion / vehicles.length) * 100).toFixed(1) : 0}%
-</td>
-</tr>
-
-<tr>
-<td>🔴 Fuera de servicio</td>
-<td class="center">${fueraServicio}</td>
-<td class="center">
-${vehicles.length ? ((fueraServicio / vehicles.length) * 100).toFixed(1) : 0}%
-</td>
-</tr>
-
+    <tr>
+      <td>Fuera de servicio</td>
+      <td class="center">${fueraServicio}</td>
+      <td class="center">${percentage(fueraServicio)}%</td>
+    </tr>
+  </tbody>
 </table>
+
 <h2>Vehículos</h2>
 
 <table>
+  <thead>
+    <tr>
+      <th>Patente</th>
+      <th>Marca</th>
+      <th>Modelo</th>
+      <th>Año</th>
+      <th>Estado</th>
+      <th>Km</th>
+    </tr>
+  </thead>
 
-<tr>
-
-<th>Patente</th>
-
-<th>Marca</th>
-
-<th>Modelo</th>
-
-<th>Año</th>
-
-<th>Estado</th>
-
-<th>Km</th>
-
-</tr>
-
-${vehicles.map(v=>`
-
-<tr>
-
-<td>${v.patente}</td>
-
-<td>${v.marca}</td>
-
-<td>${v.modelo}</td>
-
-<td class="center">${v.anio}</td>
-
-<td>${getEstadoVehiculoHTML(v.estado)}</td>
-
-<td class="center">
-${Number(v.kilometraje).toLocaleString("es-CL")} km
-</td>
-
-</tr>
-
-`).join("")}
-
+  <tbody>
+    ${
+      vehicles.length
+        ? vehicles.map((v) => `
+          <tr>
+            <td>${escapeHTML(v.patente)}</td>
+            <td>${escapeHTML(v.marca)}</td>
+            <td>${escapeHTML(v.modelo)}</td>
+            <td>${escapeHTML(v.anio)}</td>
+            <td>${getStatusHTML(v.estado)}</td>
+            <td>
+              ${escapeHTML(
+                Number(v.kilometraje).toLocaleString("es-CL")
+              )} km
+            </td>
+          </tr>
+        `).join("")
+        : emptyRow(6)
+    }
+  </tbody>
 </table>
 
-<div class="page-break"></div>
 
 <h2>Tareas</h2>
 
 <table>
+  <thead>
+    <tr>
+      <th>Título</th>
+      <th>Asignado a</th>
+      <th>Fecha límite</th>
+      <th>Prioridad</th>
+      <th>Estado</th>
+    </tr>
+  </thead>
 
-<tr>
-
-
-<th>Título</th>
-<th>Asignado a</th>
-<th>Fecha límite</th>
-<th>Prioridad</th>
-<th>Estado</th>
-</tr>
-
-${tasks
-  .map((t) => `
-<tr>
-<td>${t.titulo}</td>
-<td>${t.asignadoA}</td>
-<td>${new Date(t.fechaLimite).toLocaleDateString("es-CL")}</td>
-<td>${t.prioridad}</td>
-<td>${t.estado}</td>
-</tr>
-`)
-.join("")}
-
-</tr>
-
-
-
+  <tbody>
+    ${
+      tasks.length
+        ? tasks.map((t) => `
+          <tr>
+            <td>${escapeHTML(t.titulo)}</td>
+            <td>${escapeHTML(t.asignadoA)}</td>
+            <td>${formatDate(t.fechaLimite)}</td>
+            <td>${getPriorityLabel(t.prioridad)}</td>
+            <td>${getStatusHTML(t.estado)}</td>
+          </tr>
+        `).join("")
+        : emptyRow(5)
+    }
+  </tbody>
 </table>
 
-<div class="page-break"></div>
+`
+    : ""
+}
 
 <h2>Inspecciones</h2>
 
+${
+  historicas > 0
+    ? `
+<div class="historical-note">
+  <strong>Registros históricos:</strong>
+  las inspecciones provenientes del sistema anterior
+  se conservan para consulta. Sus estados originales
+  no equivalen a una validación de las reglas actuales.
+</div>
+`
+    : ""
+}
+
 <table>
+  <thead>
+    <tr>
+      <th>Vehículo</th>
+      <th>Trabajador</th>
+      <th>Inspector</th>
+      <th>Fecha</th>
+      <th>Estado</th>
+      <th>Origen</th>
+    </tr>
+  </thead>
 
-<tr>
+  <tbody>
+    ${
+      inspections.length
+        ? inspections.map((i) => {
+          const historical = isLegacyInspection(i);
 
-<th>Vehículo</th>
+          return `
+            <tr>
+              <td>${getVehicleLabel(i)}</td>
 
-<th>Inspector</th>
+              <td>
+                ${escapeHTML(
+                  i.trabajadorNombre ||
+                  (historical
+                    ? "No registrado"
+                    : "Sin identificar")
+                )}
+              </td>
 
-<th>Fecha</th>
-
-<th>Estado</th>
-
-</tr>
-
-${inspections
-  .map((i) => {
-    const vehicle = getVehicle(i.vehicleId);
-
-    return `
-<tr>
-
-<td>
-${vehicle ? `${vehicle.marca} ${vehicle.modelo}<br/>${vehicle.patente}` : "No encontrado"}
+              <td>
+  ${escapeHTML(getInspectorLabel(i))}
 </td>
 
-<td>${i.inspector}</td>
+              <td>${formatDate(i.fecha, true)}</td>
 
-<td>${i.fecha}</td>
+              <td>${getStatusHTML(i.estado)}</td>
 
-<td>${getEstadoInspeccionHTML(i.estado)}</td>
-
-</tr>
-`;
-  })
-  .join("")}
-
+              <td>
+                ${
+                  historical
+                    ? "Histórica"
+                    : "Actual"
+                }
+              </td>
+            </tr>
+          `;
+        }).join("")
+        : emptyRow(6)
+    }
+  </tbody>
 </table>
 
-<div class="page-break"></div>
+${
+  isGeneral
+    ? `
 
-<h2>Equipo</h2>
+<h2>Personal</h2>
 
 <table>
+  <thead>
+    <tr>
+      <th>Nombre</th>
+      <th>Cargo</th>
+      <th>Teléfono</th>
+      <th>Correo</th>
+    </tr>
+  </thead>
 
-<tr>
-
-<th>Nombre</th>
-
-<th>Cargo</th>
-
-<th>Teléfono</th>
-
-<th>Correo</th>
-
-</tr>
-
-${members.map(m=>`
-
-<tr>
-
-<td>${m.nombre}</td>
-
-<td>${m.cargo}</td>
-
-<td>${m.telefono}</td>
-
-<td>${m.correo}</td>
-
-</tr>
-
-`).join("")}
-
+  <tbody>
+    ${
+      members.length
+        ? members.map((m) => `
+          <tr>
+            <td>${escapeHTML(m.nombre)}</td>
+            <td>${escapeHTML(m.cargo)}</td>
+            <td>${escapeHTML(m.telefono)}</td>
+            <td>${escapeHTML(m.correo)}</td>
+          </tr>
+        `).join("")
+        : emptyRow(4)
+    }
+  </tbody>
 </table>
+`
+    : ""
+}
 
 <div class="footer">
-
-<hr style="margin-bottom:10px;border:none;border-top:1px solid #DDD;">
-
-<strong>SEGEA CONTROL</strong><br>
-
-Sistema de Gestión de Flota<br>
-
-Reporte generado automáticamente<br>
-
-${new Date().toLocaleString("es-CL")}
+  <strong>SEGEA CONTROL</strong>
+  <br/>
+  Sistema de Gestión de Flota
+  <br/>
+  Reporte generado automáticamente
+  <br/>
+  ${generatedAt}
 </div>
 
 </body>
-
 </html>
 `;
 }

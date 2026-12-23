@@ -5,7 +5,13 @@ import {
   useLocalSearchParams,
   useFocusEffect,
 } from "expo-router";
-import { Text, View, StyleSheet } from "react-native";
+
+import {
+  Alert,
+  Text,
+  View,
+  StyleSheet,
+} from "react-native";
 
 import GradientBackground from "@/src/components/layout/GradientBackground";
 import PrimaryButton from "@/src/components/ui/PrimaryButton";
@@ -16,14 +22,20 @@ import {
   getVehicleById,
 } from "@/src/services/vehicle.service";
 
+import { getCurrentUser } from "@/src/services/auth.service";
+
 import type { Vehicle } from "@/src/types/Vehicle";
 
 export default function VehicleDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
-  const [vehicle, setVehicle] = useState<Vehicle | undefined>();
+  const [vehicle, setVehicle] =
+    useState<Vehicle | undefined>();
+
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+
+  const [canInspect, setCanInspect] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -31,20 +43,32 @@ export default function VehicleDetailScreen() {
 
       setLoading(true);
       setLoadError(false);
+      setCanInspect(false);
 
       async function refreshVehicle() {
         try {
           await loadVehicles();
 
-          if (active) {
-            setVehicle(getVehicleById(String(id)));
-          }
+          if (!active) return;
+
+          const user = getCurrentUser();
+
+          setCanInspect(
+            !!user?.activo &&
+              user.rol === "trabajador"
+          );
+
+          setVehicle(getVehicleById(String(id)));
         } catch (error) {
-          console.error("Error al cargar vehículo:", error);
+          console.error(
+            "Error al cargar vehículo:",
+            error
+          );
 
           if (active) {
             setVehicle(undefined);
             setLoadError(true);
+            setCanInspect(false);
           }
         } finally {
           if (active) {
@@ -60,6 +84,44 @@ export default function VehicleDetailScreen() {
       };
     }, [id])
   );
+
+  const iniciarCheckIn = () => {
+    const user = getCurrentUser();
+
+    if (
+      !user?.activo ||
+      user.rol !== "trabajador"
+    ) {
+      setCanInspect(false);
+
+      Alert.alert(
+        "Acceso restringido",
+        "Solo un trabajador activo puede realizar un check-in."
+      );
+
+      return;
+    }
+
+    if (!vehicle) return;
+
+    const currentVehicle = getVehicleById(vehicle.id);
+
+    if (!currentVehicle) {
+      Alert.alert(
+        "Vehículo no disponible",
+        "No se encontró el vehículo seleccionado."
+      );
+
+      return;
+    }
+
+    router.push({
+      pathname: "/check-in/checklist/vehicle",
+      params: {
+        id: currentVehicle.id,
+      },
+    } as any);
+  };
 
   if (loading || loadError || !vehicle) {
     return (
@@ -112,17 +174,12 @@ export default function VehicleDetailScreen() {
             {vehicle.mantencion.toLocaleDateString("es-CL")}
           </Text>
 
-          <PrimaryButton
-            title="Iniciar Check-In"
-            onPress={() => {
-              router.push({
-                pathname: "/check-in/checklist/vehicle",
-                params: {
-                  id: vehicle.id,
-                },
-              } as any);
-            }}
-          />
+          {canInspect && (
+            <PrimaryButton
+              title="Iniciar Check-in"
+              onPress={iniciarCheckIn}
+            />
+          )}
         </View>
       </View>
     </GradientBackground>

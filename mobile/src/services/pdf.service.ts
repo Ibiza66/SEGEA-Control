@@ -1,31 +1,140 @@
+
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
+import * as FileSystem from "expo-file-system/legacy";
 
-import { getVehicles } from "./vehicle.service";
-import { getTasks } from "./task.service";
-import { getMembers } from "./member.service";
-import { getInspections } from "./inspection.service";
+import {
+  loadReportSnapshot,
+  requireReportSession,
+  verifyReportSession,
+} from "./report.service";
 
-import { buildReportHTML } from "../templates/reportTemplate";
+import {
+  canExportReports,
+} from "../utils/reportPermissions";
 
-export async function generateReportPDF() {
-  const vehicles = getVehicles();
-  const tasks = getTasks();
-  const inspections = getInspections();
-  const members = getMembers();
+import {
+  buildReportHTML,
+} from "../templates/reportTemplate";
 
-  const html = buildReportHTML(
-    vehicles,
-    tasks,
-    inspections,
-    members
-  );
+let exportInProgress = false;
 
-  const pdf = await Print.printToFileAsync({
-    html,
-  });
+/**
+ * Elimina un PDF temporal que no fue entregado
+ * al sistema de compartición.
+ *
+ * Un error de limpieza no debe ocultar el error
+ * original de la exportación.
+ */
+async function removeTemporaryPDF(
+  uri: string
+): Promise<void> {
+  try {
+    await FileSystem.deleteAsync(uri, {
+      idempotent: true,
+    });
+  } catch (error) {
+    console.warn(
+      "No se pudo eliminar el PDF temporal:",
+      error
+    );
+  }
+}
 
-  if (await Sharing.isAvailableAsync()) {
-    await Sharing.shareAsync(pdf.uri);
+export async function generateReportPDF(): Promise<void> {
+  if (exportInProgress) {
+    throw new Error(
+      "Ya existe un reporte en proceso de generación."
+    );
+  }
+
+  const initialUser = requireReportSession();
+
+  if (!canExportReports(initialUser)) {
+    throw new Error(
+      "No tienes permisos para exportar reportes."
+    );
+  }
+
+  exportInProgress = true;
+
+  let temporaryPdfUri: string | null = null;
+  let sharingStarted = false;
+
+  try {
+    const sharingAvailable =
+      await Sharing.isAvailableAsync();
+
+    verifyReportSession(initialUser);
+
+    if (!sharingAvailable) {
+      throw new Error(
+        "Este dispositivo no permite compartir archivos PDF."
+      );
+    }
+
+    const snapshot =
+      await loadReportSnapshot();
+
+    const currentUser =
+      verifyReportSession(initialUser);
+
+    if (
+      snapshot.user.id !== currentUser.id ||
+      snapshot.user.rol !== currentUser.rol ||
+      !canExportReports(currentUser)
+    ) {
+      throw new Error(
+        "Los datos del reporte no corresponden a la sesión autorizada."
+      );
+    }
+
+    const html = buildReportHTML(
+      snapshot.vehicles,
+      snapshot.tasks,
+      snapshot.inspections,
+      snapshot.members,
+      snapshot.scope
+    );
+
+    verifyReportSession(initialUser);
+
+    const pdf = await Print.printToFileAsync({
+      html,
+    });
+
+    temporaryPdfUri = pdf.uri;
+
+    const exportUser =
+      verifyReportSession(initialUser);
+
+    if (!canExportReports(exportUser)) {
+      throw new Error(
+        "La sesión actual no permite compartir el reporte."
+      );
+    }
+
+    // Una vez iniciada la compartición, el archivo
+    // puede ser requerido por otra aplicación.
+    sharingStarted = true;
+
+    await Sharing.shareAsync(temporaryPdfUri, {
+      mimeType: "application/pdf",
+      dialogTitle: snapshot.title,
+      UTI: "com.adobe.pdf",
+    });
+  } finally {
+    try {
+      if (
+        temporaryPdfUri &&
+        !sharingStarted
+      ) {
+        await removeTemporaryPDF(
+          temporaryPdfUri
+        );
+      }
+    } finally {
+      exportInProgress = false;
+    }
   }
 }

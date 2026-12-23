@@ -1,6 +1,8 @@
-import { ScrollView, StyleSheet } from "react-native";
+
+import { ScrollView, StyleSheet, Text } from "react-native";
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
+import { router } from "expo-router";
 
 import PrimaryActionCard from "@/src/components/common/home/PrimaryActionCard";
 import HomeHeader from "@/src/components/common/home/HomeHeader";
@@ -12,7 +14,7 @@ import { Theme } from "@/src/theme/theme";
 
 import { getCurrentUser } from "@/src/services/auth.service";
 import {
-  getInspections,
+  getVisibleInspections,
   loadInspections,
 } from "@/src/services/inspection.service";
 
@@ -27,42 +29,102 @@ const roleNames: Record<UserRole, string> = {
 };
 
 export default function HomeScreen() {
-  const [user, setUser] = useState<User | null>(
-    getCurrentUser()
-  );
+  const [sessionUser, setUser] =
+    useState<User | null>(getCurrentUser());
 
-  const [inspections, setInspections] = useState<
-    Inspection[]
-  >([...getInspections()]);
+  const [inspections, setInspections] =
+    useState<Inspection[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
-      setUser(getCurrentUser());
+      setInspections([]);
+      setUser(null);
+      setLoading(true);
+      setError("");
 
       async function loadDashboard() {
         try {
+          const initialUser = getCurrentUser();
+
+          if (!initialUser?.activo) {
+            router.replace("/login");
+            return;
+          }
+
+          setUser(initialUser);
+
           await loadInspections();
 
-          if (active) {
-            setInspections([...getInspections()]);
+          if (!active) return;
+
+          const currentUser = getCurrentUser();
+
+          if (
+            !currentUser?.activo ||
+            currentUser.id !== initialUser.id ||
+            currentUser.rol !== initialUser.rol
+          ) {
+            setUser(null);
+            setInspections([]);
+
+            if (!currentUser?.activo) {
+              router.replace("/login");
+            } else {
+              setError(
+                "La sesión cambió durante la carga."
+              );
+            }
+
+            return;
           }
+
+          setUser(currentUser);
+          setInspections(getVisibleInspections());
         } catch (error) {
           console.error(
             "Error al cargar el inicio:",
             error
           );
+
+          if (active) {
+            setInspections([]);
+            setError(
+              "No se pudieron cargar las estadísticas."
+            );
+          }
+        } finally {
+          if (active) {
+            setLoading(false);
+          }
         }
       }
 
-      loadDashboard();
+      void loadDashboard();
 
       return () => {
         active = false;
       };
     }, [])
   );
+
+  const currentUser = getCurrentUser();
+
+  const hasValidSession =
+    !!currentUser?.activo &&
+    !!sessionUser?.activo &&
+    currentUser.id === sessionUser.id &&
+    currentUser.rol === sessionUser.rol;
+
+  const user =
+    hasValidSession ? currentUser : null;
+
+  const visibleInspections =
+    hasValidSession ? inspections : [];
 
   const hour = new Date().getHours();
 
@@ -82,15 +144,6 @@ export default function HomeScreen() {
       year: "numeric",
     }
   );
-
-  const visibleInspections = !user
-    ? []
-    : user.rol === "trabajador"
-      ? inspections.filter(
-          (inspection) =>
-            inspection.trabajadorId === user.id
-        )
-      : inspections;
 
   const dashboardSummary = {
     pendingInspections: visibleInspections.filter(
@@ -120,19 +173,37 @@ export default function HomeScreen() {
           today={today}
         />
 
-        <PrimaryActionCard role={user?.rol} />
+        {user && (
+          <PrimaryActionCard role={user.rol} />
+        )}
 
-        <SummaryCard
-          inspections={
-            dashboardSummary.pendingInspections
-          }
-          expiring={0}
-          approved={
-            dashboardSummary.approvedInspections
-          }
-        />
+        {loading ? (
+          <Text style={styles.statusMessage}>
+            Cargando estadísticas...
+          </Text>
+        ) : error ? (
+          <Text style={styles.statusMessage}>
+            {error}
+          </Text>
+        ) : user ? (
+          <SummaryCard
+            inspections={
+              dashboardSummary.pendingInspections
+            }
+            expiring={0}
+            approved={
+              dashboardSummary.approvedInspections
+            }
+          />
+        ) : (
+          <Text style={styles.statusMessage}>
+            No hay una sesión activa.
+          </Text>
+        )}
 
-        <QuickActions role={user?.rol} />
+        {user && (
+          <QuickActions role={user.rol} />
+        )}
       </ScrollView>
     </GradientBackground>
   );
@@ -151,5 +222,12 @@ const styles = StyleSheet.create({
     paddingBottom:
       Theme.layout.bottomBarHeight +
       Theme.spacing.md,
+  },
+
+  statusMessage: {
+    color: Theme.colors.textSecondary,
+    fontSize: 14,
+    textAlign: "center",
+    marginVertical: Theme.spacing.md,
   },
 });

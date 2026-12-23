@@ -17,6 +17,38 @@ import {
 
 const STORAGE_KEY = "vehicles";
 
+// Validar permisos administrativos sobre vehículos
+function requireVehicleAdministrator() {
+  const user = getCurrentUser();
+
+  if (
+    !user?.activo ||
+    user.rol !== "administrador"
+  ) {
+    throw new Error(
+      "Solo un administrador activo puede realizar esta operación sobre vehículos."
+    );
+  }
+
+  return user;
+}
+
+// Verificar que la identidad administrativa
+// no haya cambiado mientras esperaba la operación.
+function verifyVehicleAdministratorSession(
+  initialUserId: string
+) {
+  const user = requireVehicleAdministrator();
+
+  if (user.id !== initialUserId) {
+    throw new Error(
+      "La sesión cambió durante la operación sobre el vehículo."
+    );
+  }
+
+  return user;
+}
+
 // Crear una copia independiente del vehículo,
 // conservando los valores originales y las fechas.
 function cloneVehicle(vehicle: Vehicle): Vehicle {
@@ -138,11 +170,20 @@ export function getVehicleById(
 }
 
 
+
 // Agregar vehículo
 export async function addVehicle(vehicle: Vehicle) {
+  // Validar permisos antes de ingresar a la cola.
+  const initialUserId =
+    requireVehicleAdministrator().id;
+
+  // Proteger los datos recibidos.
   const snapshot = cloneVehicle(vehicle);
 
   return runExclusive(async () => {
+    // Verificar identidad y permisos al ejecutar.
+    verifyVehicleAdministratorSession(initialUserId);
+
     if (getVehicleById(snapshot.id)) {
       throw new Error(
         "Ya existe un vehículo con este identificador."
@@ -165,11 +206,21 @@ export async function addVehicle(vehicle: Vehicle) {
   });
 }
 
+
+
 // Actualizar vehículo
 export async function updateVehicle(vehicle: Vehicle) {
+  // Validar permisos antes de ingresar a la cola.
+  const initialUserId =
+    requireVehicleAdministrator().id;
+
+  // Proteger los datos recibidos.
   const snapshot = cloneVehicle(vehicle);
 
   return runExclusive(async () => {
+    // Verificar identidad y permisos al ejecutar.
+    verifyVehicleAdministratorSession(initialUserId);
+
     const index = vehicles.findIndex(
       (v) => v.id === snapshot.id
     );
@@ -178,55 +229,63 @@ export async function updateVehicle(vehicle: Vehicle) {
       throw new Error("Vehículo no encontrado.");
     }
 
-    const previousVehicle = vehicles[index];
+    const previous = vehicles[index];
 
+    // Conservar el kilometraje y su trazabilidad.
     vehicles[index] = {
-      ...previousVehicle,
+      ...previous,
       ...snapshot,
 
-      kilometraje: previousVehicle.kilometraje,
+      kilometraje: previous.kilometraje,
 
       fechaActualizacionKilometraje:
-        previousVehicle.fechaActualizacionKilometraje,
+        previous.fechaActualizacionKilometraje,
 
       kilometrajeActualizadoPorId:
-        previousVehicle.kilometrajeActualizadoPorId,
+        previous.kilometrajeActualizadoPorId,
 
       kilometrajeActualizadoPorNombre:
-        previousVehicle.kilometrajeActualizadoPorNombre,
+        previous.kilometrajeActualizadoPorNombre,
 
       ultimaInspeccionKilometrajeId:
-        previousVehicle.ultimaInspeccionKilometrajeId,
+        previous.ultimaInspeccionKilometrajeId,
     };
 
     try {
       await saveVehicles();
     } catch (error) {
-      vehicles[index] = previousVehicle;
+      vehicles[index] = previous;
+
       throw error;
     }
   });
 }
 
+
+
 // Eliminar vehículo
 export async function deleteVehicle(id: string) {
+  // Validar permisos antes de ingresar a la cola.
+  const initialUserId =
+    requireVehicleAdministrator().id;
+
   return runExclusive(async () => {
+    // Verificar identidad y permisos al ejecutar.
+    verifyVehicleAdministratorSession(initialUserId);
+
     const index = vehicles.findIndex(
       (v) => v.id === id
     );
 
+    // Mantener el comportamiento idempotente
+    // cuando el vehículo no existe.
     if (index === -1) return;
 
-    const removedVehicle = vehicles[index];
-
-    vehicles.splice(index, 1);
-
-    try {
-      await saveVehicles();
-    } catch (error) {
-      vehicles.splice(index, 0, removedVehicle);
-      throw error;
-    }
+    // Bloquear la eliminación física para conservar
+    // las referencias y los registros históricos.
+    throw new Error(
+      "La eliminación física de vehículos está deshabilitada para proteger la trazabilidad de inspecciones, tareas y mantenciones."
+    );
   });
 }
 
