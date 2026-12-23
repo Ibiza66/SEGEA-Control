@@ -7,7 +7,6 @@ import * as ImagePicker from "expo-image-picker";
 import GradientBackground from "@/src/components/layout/GradientBackground";
 import PrimaryButton from "@/src/components/ui/PrimaryButton";
 import { Theme } from "@/src/theme/theme";
-import { vehicles } from "@/src/data/vehicles";
 import { loadVehicles, getVehicleById, updateVehicleMileage, getMaintenanceInfo } from "@/src/services/vehicle.service";
 import { addInspection, loadInspections, getInspectionById, getInspectionResult } from "@/src/services/inspection.service";
 import { Inspection, ChecklistCondition } from "@/src/types/Inspection";
@@ -62,7 +61,7 @@ export default function VehicleChecklistScreen() {
     }
     return current;
   }
-  const vehicle = vehicles.find(v => String(v.id) === String(id));
+  const vehicle = getVehicleById(String(id));
   const [checked, setChecked] = useState<(ChecklistCondition | null)[]>(items.map(() => null));
   const [observations, setObservations] = useState<string[]>(items.map(() => ""));
   const [photos, setPhotos] = useState<string[]>(items.map(() => ""));

@@ -5,7 +5,10 @@ import { Alert, StyleSheet, Text, View, ScrollView, Image, Pressable, TextInput,
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import GradientBackground from "../../../src/components/layout/GradientBackground";
 import { Theme } from "../../../src/theme/theme";
-import { vehicles } from "../../../src/data/vehicles";
+import {
+  loadVehicles,
+  getVehicleById,
+} from "../../../src/services/vehicle.service";
 import { Inspection } from "../../../src/types/Inspection";
 import { loadInspections, getInspectionById, updateInspection } from "../../../src/services/inspection.service";
 import { getCurrentUser } from "../../../src/services/auth.service";
@@ -39,21 +42,49 @@ export default function InspectionDetailScreen() {
   const [saving, setSaving] = useState(false);
   const canReview = useReviewPermission();
 
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    setLoading(true);
-    setError(false);
-    loadInspections().then(() => {
-      if (active) setInspection(getInspectionById(id));
-    }).catch(() => {
-      if (active) setError(true);
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => { active = false; };
-  }, [id]));
+    useFocusEffect(
+    useCallback(() => {
+      let active = true;
 
-  const vehicle = vehicles.find(v => String(v.id) === String(inspection?.vehicleId));
+      setLoading(true);
+      setError(false);
+
+      async function refreshInspection() {
+        try {
+          await loadVehicles();
+          await loadInspections();
+
+          if (active) {
+            setInspection(getInspectionById(id));
+          }
+        } catch (error) {
+          console.error(
+            "Error al cargar la inspección:",
+            error
+          );
+
+          if (active) {
+            setInspection(undefined);
+            setError(true);
+          }
+        } finally {
+          if (active) {
+            setLoading(false);
+          }
+        }
+      }
+
+      void refreshInspection();
+
+      return () => {
+        active = false;
+      };
+    }, [id])
+  );
+
+  const vehicle = inspection
+  ? getVehicleById(inspection.vehicleId)
+  : undefined;
   const checklist = inspection?.checklist ?? [];
   const allCompliant = checklist.length > 0 && checklist.every(item => item.cumple === true);
   const pending = inspection?.estado === "Pendiente";
@@ -127,7 +158,9 @@ async function review(estado: "Aprobada" | "Rechazada") {
 
     await updateInspection(updated);
 
-    setInspection(updated);
+const savedInspection = getInspectionById(updated.id);
+
+setInspection(savedInspection);
 
     Alert.alert(
       "Revisión guardada",

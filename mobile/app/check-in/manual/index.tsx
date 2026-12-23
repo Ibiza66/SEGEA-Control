@@ -1,28 +1,75 @@
-import { useMemo, useState } from "react";
-import { router } from "expo-router";
-import { ScrollView, StyleSheet, Text } from "react-native";
+
+import { useCallback, useMemo, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { Alert, ScrollView, StyleSheet, Text } from "react-native";
 
 import GradientBackground from "@/src/components/layout/GradientBackground";
 import SearchBar from "@/src/components/common/SearchBar";
 import VehicleCard from "@/src/components/cards/VehicleCard";
 
 import { Theme } from "@/src/theme/theme";
-import { vehicles } from "@/src/data/vehicles";
+import { getVehicles, loadVehicles } from "@/src/services/vehicle.service";
+import type { Vehicle } from "@/src/types/Vehicle";
 
 export default function ManualSearchScreen() {
-    
   const [search, setSearch] = useState("");
-const filteredVehicles = useMemo(() => {
-  const text = search.trim().toUpperCase();
+  const [vehicleList, setVehicleList] = useState<Vehicle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
-  if (!text) {
-    return vehicles;
-  }
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
 
-  return vehicles.filter((vehicle) =>
-    vehicle.patente.toUpperCase().includes(text)
+      async function refreshVehicles() {
+        setLoading(true);
+        setLoadError(false);
+
+        try {
+          await loadVehicles();
+
+          if (active) {
+            setVehicleList(getVehicles());
+          }
+        } catch (error) {
+          console.error("Error al cargar vehículos:", error);
+
+          if (active) {
+            setVehicleList([]);
+            setLoadError(true);
+
+            Alert.alert(
+              "Error",
+              "No se pudieron cargar los vehículos."
+            );
+          }
+        } finally {
+          if (active) {
+            setLoading(false);
+          }
+        }
+      }
+
+      void refreshVehicles();
+
+      return () => {
+        active = false;
+      };
+    }, [])
   );
-}, [search]);
+
+  const filteredVehicles = useMemo(() => {
+    const text = search.trim().toUpperCase();
+
+    if (!text) {
+      return vehicleList;
+    }
+
+    return vehicleList.filter((vehicle) =>
+      vehicle.patente.toUpperCase().includes(text)
+    );
+  }, [search, vehicleList]);
+
   return (
     <GradientBackground>
       <ScrollView
@@ -36,36 +83,49 @@ const filteredVehicles = useMemo(() => {
         <Text style={styles.subtitle}>
           Busca un vehículo por patente.
         </Text>
-<SearchBar
-  value={search}
-  onChangeText={setSearch}
-  placeholder="Buscar por patente..."
-/>
-<Text style={styles.results}>
-  {filteredVehicles.length} vehículo(s) encontrado(s)
-</Text>
 
-{filteredVehicles.length === 0 ? (
-  <Text style={styles.empty}>
-    No se encontró ningún vehículo.
-  </Text>
-) : (
-  filteredVehicles.map((vehicle) => (
-    <VehicleCard
-      key={vehicle.id}
-      patente={vehicle.patente}
-      marca={vehicle.marca}
-      modelo={vehicle.modelo}
-      anio={vehicle.anio}
-      kilometraje={vehicle.kilometraje}
-      estado={vehicle.estado}
-      onPress={() => {
-  router.push(`/vehicles/${vehicle.id}`);
-}}
-    />
-  ))
-)}
-        
+        <SearchBar
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Buscar por patente..."
+        />
+
+        {loading ? (
+          <Text style={styles.empty}>
+            Cargando vehículos...
+          </Text>
+        ) : loadError ? (
+          <Text style={styles.empty}>
+            No se pudieron cargar los vehículos.
+          </Text>
+        ) : (
+          <>
+            <Text style={styles.results}>
+              {filteredVehicles.length} vehículo(s) encontrado(s)
+            </Text>
+
+            {filteredVehicles.length === 0 ? (
+              <Text style={styles.empty}>
+                No se encontró ningún vehículo.
+              </Text>
+            ) : (
+              filteredVehicles.map((vehicle) => (
+                <VehicleCard
+                  key={vehicle.id}
+                  patente={vehicle.patente}
+                  marca={vehicle.marca}
+                  modelo={vehicle.modelo}
+                  anio={vehicle.anio}
+                  kilometraje={vehicle.kilometraje}
+                  estado={vehicle.estado}
+                  onPress={() => {
+                    router.push(`/vehicles/${vehicle.id}`);
+                  }}
+                />
+              ))
+            )}
+          </>
+        )}
       </ScrollView>
     </GradientBackground>
   );
@@ -95,14 +155,15 @@ const styles = StyleSheet.create({
   },
 
   results: {
-  marginVertical: Theme.spacing.md,
-  fontSize: Theme.typography.caption,
-  color: Theme.colors.textSecondary,
-},
-empty: {
-  textAlign: "center",
-  marginTop: Theme.spacing.xl,
-  color: Theme.colors.textSecondary,
-  fontSize: Theme.typography.body,
-},
+    marginVertical: Theme.spacing.md,
+    fontSize: Theme.typography.caption,
+    color: Theme.colors.textSecondary,
+  },
+
+  empty: {
+    textAlign: "center",
+    marginTop: Theme.spacing.xl,
+    color: Theme.colors.textSecondary,
+    fontSize: Theme.typography.body,
+  },
 });

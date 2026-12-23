@@ -597,55 +597,66 @@ export async function loadInspections() {
 // CONSULTAS
 // ==========================================
 
-export function getInspections() {
-  return inspections;
+export function getInspections(): Inspection[] {
+  return inspections.map(cloneInspection);
 }
 
 export function getInspectionById(
   id: string
-) {
-  return inspections.find(
-    (inspection) => inspection.id === id
+): Inspection | undefined {
+  const inspection = inspections.find(
+    (item) => item.id === id
   );
+
+  return inspection
+    ? cloneInspection(inspection)
+    : undefined;
 }
 
 export function getInspectionsByVehicleId(
   vehicleId: string
-) {
-  return inspections.filter(
-    (inspection) =>
-      String(inspection.vehicleId) ===
-      String(vehicleId)
-  );
+): Inspection[] {
+  return inspections
+    .filter(
+      (inspection) =>
+        String(inspection.vehicleId) ===
+        String(vehicleId)
+    )
+    .map(cloneInspection);
 }
 
 export function getInspectionsByWorkerId(
   trabajadorId: string
-) {
-  return inspections.filter(
-    (inspection) =>
-      inspection.trabajadorId === trabajadorId
-  );
+): Inspection[] {
+  return inspections
+    .filter(
+      (inspection) =>
+        inspection.trabajadorId === trabajadorId
+    )
+    .map(cloneInspection);
 }
 
-export function getPendingInspections() {
-  return inspections.filter(
-    (inspection) =>
-      getReviewStatus(inspection) ===
-      "Pendiente"
-  );
+export function getPendingInspections(): Inspection[] {
+  return inspections
+    .filter(
+      (inspection) =>
+        getReviewStatus(inspection) ===
+        "Pendiente"
+    )
+    .map(cloneInspection);
 }
 
 export function getInspectionsByResult(
   resultado: InspectionResult
-) {
-  return inspections.filter(
-    (inspection) =>
-      getInspectionResult(inspection) ===
-      resultado
-  );
+): Inspection[] {
+  return inspections
+    .filter(
+      (inspection) =>
+        getInspectionResult(inspection) ===
+        resultado
+    )
+    .map(cloneInspection);
 }
-
 // ==========================================
 // PERSISTENCIA INTERNA
 // ==========================================

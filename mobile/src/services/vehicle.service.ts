@@ -1,7 +1,7 @@
 
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { vehicles } from "../data/vehicles";
+import { vehicles as initialVehicles } from "../data/vehicles";
 import { Vehicle } from "../types/Vehicle";
 import { Maintenance } from "../types/Maintenance";
 import { getCurrentUser } from "./auth.service";
@@ -17,6 +17,24 @@ import {
 
 const STORAGE_KEY = "vehicles";
 
+// Crear una copia independiente del vehículo,
+// conservando los valores originales y las fechas.
+function cloneVehicle(vehicle: Vehicle): Vehicle {
+  return {
+    ...vehicle,
+
+    revisionTecnica: new Date(
+      vehicle.revisionTecnica.getTime()
+    ),
+
+    mantencion: new Date(
+      vehicle.mantencion.getTime()
+    ),
+  };
+}
+// Arreglo operacional privado del servicio.
+// Los datos iniciales se utilizan únicamente como semilla.
+const vehicles: Vehicle[] = initialVehicles.map(cloneVehicle);
 // Estados de mantención por kilometraje
 export type MaintenanceStatus =
   | "Al dia"
@@ -101,33 +119,42 @@ export async function loadVehicles() {
   });
 }
 
-// Obtener todos los vehículos
-export function getVehicles() {
-  return vehicles;
+// Obtener copias independientes de los vehículos
+export function getVehicles(): Vehicle[] {
+  return vehicles.map(cloneVehicle);
 }
 
-// Buscar vehículo por ID
-export function getVehicleById(id: string) {
-  return vehicles.find(
-    (vehicle) => String(vehicle.id) === String(id)
+// Buscar vehículo por ID sin exponer el original
+export function getVehicleById(
+  id: string
+): Vehicle | undefined {
+  const vehicle = vehicles.find(
+    (item) => String(item.id) === String(id)
   );
+
+  return vehicle
+    ? cloneVehicle(vehicle)
+    : undefined;
 }
+
 
 // Agregar vehículo
 export async function addVehicle(vehicle: Vehicle) {
+  const snapshot = cloneVehicle(vehicle);
+
   return runExclusive(async () => {
-    if (getVehicleById(vehicle.id)) {
+    if (getVehicleById(snapshot.id)) {
       throw new Error(
         "Ya existe un vehículo con este identificador."
       );
     }
 
-    vehicles.push(vehicle);
+    vehicles.push(snapshot);
 
     try {
       await saveVehicles();
     } catch (error) {
-      const index = vehicles.indexOf(vehicle);
+      const index = vehicles.indexOf(snapshot);
 
       if (index !== -1) {
         vehicles.splice(index, 1);
@@ -140,9 +167,11 @@ export async function addVehicle(vehicle: Vehicle) {
 
 // Actualizar vehículo
 export async function updateVehicle(vehicle: Vehicle) {
+  const snapshot = cloneVehicle(vehicle);
+
   return runExclusive(async () => {
     const index = vehicles.findIndex(
-      (v) => v.id === vehicle.id
+      (v) => v.id === snapshot.id
     );
 
     if (index === -1) {
@@ -151,19 +180,24 @@ export async function updateVehicle(vehicle: Vehicle) {
 
     const previousVehicle = vehicles[index];
 
-   vehicles[index] = {
-  ...previousVehicle,
-  ...vehicle,
-  kilometraje: previousVehicle.kilometraje,
-  fechaActualizacionKilometraje:
-    previousVehicle.fechaActualizacionKilometraje,
-  kilometrajeActualizadoPorId:
-    previousVehicle.kilometrajeActualizadoPorId,
-  kilometrajeActualizadoPorNombre:
-    previousVehicle.kilometrajeActualizadoPorNombre,
-  ultimaInspeccionKilometrajeId:
-    previousVehicle.ultimaInspeccionKilometrajeId,
-};
+    vehicles[index] = {
+      ...previousVehicle,
+      ...snapshot,
+
+      kilometraje: previousVehicle.kilometraje,
+
+      fechaActualizacionKilometraje:
+        previousVehicle.fechaActualizacionKilometraje,
+
+      kilometrajeActualizadoPorId:
+        previousVehicle.kilometrajeActualizadoPorId,
+
+      kilometrajeActualizadoPorNombre:
+        previousVehicle.kilometrajeActualizadoPorNombre,
+
+      ultimaInspeccionKilometrajeId:
+        previousVehicle.ultimaInspeccionKilometrajeId,
+    };
 
     try {
       await saveVehicles();
@@ -200,6 +234,8 @@ export async function deleteVehicle(id: string) {
 export async function updateVehicleMileage(
   data: MileageUpdate
 ): Promise<Vehicle> {
+  data = { ...data };
+
   return runExclusive(async () => {
     const index = vehicles.findIndex(
       (vehicle) =>
@@ -223,7 +259,7 @@ export async function updateVehicleMileage(
         );
       }
 
-      return vehicle;
+      return cloneVehicle(vehicle);
     }
 
     // Validar kilometraje
@@ -297,7 +333,7 @@ export async function updateVehicleMileage(
     try {
       await saveVehicles();
 
-      return updatedVehicle;
+      return cloneVehicle(updatedVehicle);
     } catch (error) {
       vehicles[index] = vehicle;
       throw error;
@@ -327,6 +363,7 @@ export async function processInspectionMileage(
       "No tienes permisos para procesar el kilometraje."
     );
   }
+
 
   return runExclusive(async () => {
     if (!inspectionId?.trim()) {
@@ -476,9 +513,9 @@ export async function processInspectionMileage(
       }
 
       return {
-        vehicle,
-        resultado: "ya_registrado",
-      };
+  vehicle: cloneVehicle(vehicle),
+  resultado: "ya_registrado",
+};
     }
 
     // CASO B:
@@ -503,9 +540,9 @@ export async function processInspectionMileage(
       }
 
       return {
-        vehicle,
-        resultado: "historico_conservado",
-      };
+  vehicle: cloneVehicle(vehicle),
+  resultado: "historico_conservado",
+};
     }
 
     // CASO C:
@@ -553,9 +590,9 @@ export async function processInspectionMileage(
       await saveVehicles();
 
       return {
-        vehicle: updatedVehicle,
-        resultado: "actualizado",
-      };
+  vehicle: cloneVehicle(updatedVehicle),
+  resultado: "actualizado",
+};
     } catch (error) {
       vehicles[index] = vehicle;
 
@@ -651,11 +688,12 @@ export function getMaintenanceInfo(
   };
 }
 
+
 // Obtener vehículos con alertas de mantención
 export function getVehiclesWithMaintenanceAlerts() {
   return vehicles
     .map((vehicle) => ({
-      vehicle,
+      vehicle: cloneVehicle(vehicle),
       maintenance: getMaintenanceInfo(vehicle),
     }))
     .filter(
@@ -673,6 +711,14 @@ export function getVehiclesWithMaintenanceAlerts() {
 export async function applyVehicleMaintenance(
   maintenance: Maintenance
 ): Promise<Vehicle> {
+  maintenance = {
+  ...maintenance,
+
+  documentos: maintenance.documentos.map(
+    (document) => ({ ...document })
+  ),
+};
+
   return runExclusive(async () => {
     const user = getCurrentUser();
 
@@ -708,10 +754,10 @@ export async function applyVehicleMaintenance(
 
     // Evitar procesar dos veces la misma mantención
     if (
-      vehicle.ultimaMantencionId === maintenance.id
-    ) {
-      return vehicle;
-    }
+  vehicle.ultimaMantencionId === maintenance.id
+) {
+  return cloneVehicle(vehicle);
+}
 
 
 // Las mantenciones correctivas pueden actualizar
@@ -754,8 +800,8 @@ if (maintenance.tipo === "correctiva") {
   // Una reparación histórica no debe reducir
   // el kilometraje actual del vehículo.
   if (maintenanceKm <= vehicle.kilometraje) {
-    return vehicle;
-  }
+  return cloneVehicle(vehicle);
+}
 
   // Comprobar la cronología por día calendario.
   const previousMileageDate = Date.parse(
@@ -811,7 +857,7 @@ if (maintenance.tipo === "correctiva") {
   try {
     await saveVehicles();
 
-    return updatedVehicle;
+    return cloneVehicle(updatedVehicle);
   } catch (error) {
     vehicles[index] = vehicle;
 
@@ -1012,7 +1058,7 @@ if (
 
     try {
       await saveVehicles();
-      return updatedVehicle;
+      return cloneVehicle(updatedVehicle);
     } catch (error) {
       vehicles[index] = vehicle;
       throw error;
