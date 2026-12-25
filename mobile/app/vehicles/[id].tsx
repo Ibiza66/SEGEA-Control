@@ -166,7 +166,7 @@ export default function VehicleDetailScreen() {
 
           <Text style={styles.item}>
             Revisión técnica:{" "}
-            {vehicle.revisionTecnica.toLocaleDateString("es-CL")}
+            {vehicle.revisionTecnica?.toLocaleDateString("es-CL") ?? "Sin registrar"}
           </Text>
 
           <Text style={styles.item}>

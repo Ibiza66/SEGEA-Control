@@ -14,6 +14,35 @@ Antes de iniciar actividades, el trabajador debe completar el checklist. La apli
 
 La decisión distingue estado administrativo, vigencia documental, evaluación automática del checklist, aptitud operacional y revisión humana. La autorización sigue pendiente de implementación. SEGEA debe confirmar la clasificación crítica definitiva, el efecto de la revisión técnica vencida y las acciones posteriores a un rechazo humano.
 
+### F05 · Revisión final del almacenamiento y las notificaciones
+
+Pasaron TypeScript y los 194 casos automatizados del bloque y sus regresiones. En una comprobación adicional con almacenamiento simulado y el formateador de la pantalla, los avisos de −1, 0, 1 y 9 días aparecieron en ese orden. Los tres avisos con `daysRemaining: null` quedaron al final con el mensaje «Verificación documental pendiente», sin plazo ficticio.
+
+ESLint no detectó errores ni advertencias en los diez archivos de código y pruebas del bloque. De las 12 advertencias generales, 11 corresponden a seis archivos sin cambios respecto de `19eed19` y una a `.expo/types/router.d.ts`, generado e ignorado por Git. F05 y M5.7.6.6.7.4 permanecen abiertos. Sigue pendiente validar en Android físico el selector, la persistencia tras reiniciar y la presentación de avisos con y sin plazo.
+
+### F05 · Coherencia de avisos documentales · 25 de diciembre de 2026
+
+**F05 y M5.7.6.6.7.4 siguen abiertos.** El [servicio de notificaciones](mobile/src/services/notification.service.ts) consulta exclusivamente `getVehicleTechnicalInspectionValidity()` para los días de revisión técnica. Toma como referencia el día local del dispositivo al cargar los avisos. Se conservan los umbrales de 0 días o menos (crítico), 1 a 7 (urgente), 8 a 30 (advertencia) y más de 30 (sin aviso de proximidad).
+
+Con una fecha ausente, inválida o de calendario desconocido, la [pantalla de avisos](mobile/app/%28tabs%29/notifications.tsx) muestra «Verificación documental pendiente» como advertencia sin plazo, después de los avisos con fecha conocida. Se conservaron los cálculos de mantención y calibración, los permisos y las reglas de checklist, aprobación y salida a terreno.
+
+**Validación automatizada.** Se actualizó la expectativa de almacenamiento para fechas sin plazo y se añadieron [10 pruebas de notificaciones](mobile/scripts/tests/technicalInspectionNotifications.integration.test.cjs). En Santiago, el 6 de septiembre de 2026, el vencimiento del día 7 queda a un día pese al salto horario. El instante histórico ambiguo queda sin plazo. Se comprobaron también los límites −1, 0, 1, 7, 8, 30 y 31, la coherencia con el cálculo documental y la coexistencia con avisos de mantención y calibración.
+
+Pasaron los 34 casos de F05 en cada zona (America/Santiago, UTC y Asia/Tokyo) y las 160 regresiones restantes. TypeScript y `git diff --check` sin errores. ESLint en todo el móvil informó 0 errores y 12 advertencias en archivos ajenos a los cambios. Queda pendiente validar en Android físico la presentación de los avisos con y sin plazo, el selector y la persistencia tras reiniciar.
+
+### F05 · Compatibilidad del almacenamiento vehicular · 25 de diciembre de 2026
+
+**Etapa M5.7.6.6.7.4 abierta.** Bloque iniciado desde `19eed19`. El [servicio vehicular](mobile/src/services/vehicle.service.ts) ofrece `getVehicleTechnicalInspectionValidity(id, referencia)` para evaluar el dato original con el cálculo centralizado, sin deducir aptitud operacional.
+
+- Las nuevas selecciones se guardan en `revisionTecnica` como fecha civil `AAAA-MM-DD`, con `origenRevisionTecnica` igual a `selector`. Solo las semillas nuevas de procedencia conocida se identifican como `semilla-utc`. No se infiere procedencia por ID, hora o coincidencia con una semilla.
+- El modelo conserva una proyección opcional de tipo `Date` para los consumidores existentes. Se validan los componentes antes de convertir la fecha de revisión. Para fechas civiles se usa mediodía local al restaurar. Los instantes ISO históricos con `Z` se conservan como tales y su vigencia queda sin determinar si se desconoce el calendario. Las fechas ausentes e inválidas se distinguen al evaluar y no generan alertas espurias de 1970.
+- Al reescribir la colección se conserva el valor documental original, incluso si está ausente, es nulo o inválido. La primera sustitución explícita de un dato heredado sin procedencia conserva el original en `revisionTecnicaHeredada` dentro del almacenamiento. No se migraron registros en bloque. Esta copia no constituye un historial completo de renovaciones.
+- El formulario usa la fecha actual solo para abrir el selector cuando falta una fecha. Sin selección explícita, una ficha nueva queda sin fecha y las ediciones conservan la revisión vigente en el almacenamiento del servicio, incluso ante un formulario desactualizado. Se adaptaron la lectura del detalle y el cálculo de avisos para admitir fechas ausentes, sin cambiar umbrales ni añadir advertencias.
+
+**Verificación automatizada en Node.js.** TypeScript con `tsc --noEmit`, ESLint sobre los archivos TypeScript modificados y `git diff --check` sin errores. Las [9 pruebas nuevas de integración](mobile/scripts/tests/technicalInspectionStorage.integration.test.cjs) con AsyncStorage simulado y las 15 pruebas unitarias documentales pasaron en cada una de las zonas `America/Santiago`, `UTC` y `Asia/Tokyo`. Se comprobó también un cambio de zona entre captura y recarga, edición concurrente desde una copia antigua y recuperación ante escritura fallida. Pasaron las 132 regresiones de integración y las 28 unitarias correctivas.
+
+**Pendientes.** Probar el selector nativo, la cancelación y la persistencia tras reiniciar Android. No se validó un dispositivo físico. La procedencia de instantes históricos ambiguos sigue sin conocerse. No se incorporaron advertencias visuales ni se cambiaron reglas de inspección, revisión humana, estado administrativo o autorización de salida. F05 sigue abierto.
+
 ### F05 · Cálculo documental aislado · 25 de diciembre de 2026
 
 Se actualizaron los [requisitos](docs/01-Requisitos.md) y el [roadmap](docs/06-Roadmap.md). El [servicio de vigencia](mobile/src/services/technicalInspection.service.ts) distingue Vigente, Vence hoy, Vencida, Sin información y Fecha inválida. Compara días civiles con una referencia obligatoria y devuelve los días restantes cuando se pueden calcular. No determina aptitud ni modifica vehículos, alertas, checklist, aprobación o autorización.

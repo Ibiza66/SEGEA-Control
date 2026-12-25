@@ -5,6 +5,14 @@ import { vehicles as initialVehicles } from "../data/vehicles";
 import { Vehicle } from "../types/Vehicle";
 import { Maintenance } from "../types/Maintenance";
 import { getCurrentUser } from "./auth.service";
+import {
+  getTechnicalInspectionValidity,
+  isCivilDate,
+  isSerializedInstant,
+  localCalendarDate,
+  type DocumentaryDate,
+  type TechnicalInspectionValidity,
+} from "./technicalInspection.service";
 import type {
   InspectionMileageResult,
 } from "../types/InspectionWorkflow";
@@ -49,15 +57,46 @@ function verifyVehicleAdministratorSession(
   return user;
 }
 
+// Las actualizaciones por kilometraje y mantención copian el vehículo con spread.
+// El símbolo conserva el valor JSON exacto sin exponerlo en las copias públicas.
+const rawRevision = Symbol("revisionTecnicaOriginal");
+type StoredVehicle = Vehicle & {
+  [rawRevision]?: unknown;
+  revisionTecnicaHeredada?: unknown;
+};
+
+function projectRevision(raw: unknown): Date | undefined {
+  if (isCivilDate(raw)) {
+    // Mediodía local evita cambios de horario en la medianoche.
+    const date = new Date(raw + "T12:00:00");
+    return localCalendarDate(date) === raw ? date : undefined;
+  }
+  return isSerializedInstant(raw) ? new Date(raw) : undefined;
+}
+
+function selectedRevision(day: string) {
+  if (!isCivilDate(day)) throw new Error("Fecha de revisión técnica inválida.");
+  return {
+    revisionTecnica: projectRevision(day),
+    origenRevisionTecnica: "selector" as const,
+    [rawRevision]: day,
+  };
+}
+
 // Crear una copia independiente del vehículo,
 // conservando los valores originales y las fechas.
-function cloneVehicle(vehicle: Vehicle): Vehicle {
+function cloneVehicle({
+  [rawRevision]: _raw,
+  revisionTecnicaHeredada: _legacy,
+  ...vehicle
+}: StoredVehicle): Vehicle {
   return {
     ...vehicle,
 
-    revisionTecnica: new Date(
-      vehicle.revisionTecnica.getTime()
-    ),
+    revisionTecnica: vehicle.revisionTecnica instanceof Date &&
+      Number.isFinite(vehicle.revisionTecnica.getTime())
+      ? new Date(vehicle.revisionTecnica.getTime())
+      : undefined,
 
     mantencion: new Date(
       vehicle.mantencion.getTime()
@@ -66,7 +105,17 @@ function cloneVehicle(vehicle: Vehicle): Vehicle {
 }
 // Arreglo operacional privado del servicio.
 // Los datos iniciales se utilizan únicamente como semilla.
-const vehicles: Vehicle[] = initialVehicles.map(cloneVehicle);
+const vehicles: StoredVehicle[] = initialVehicles.map((vehicle) => {
+  const seed = cloneVehicle(vehicle);
+  // Solo se conoce el origen UTC al construir la semilla, nunca por su ID.
+  const day = seed.revisionTecnica?.toISOString().slice(0, 10);
+  return day ? {
+    ...seed,
+    revisionTecnica: projectRevision(day),
+    origenRevisionTecnica: "semilla-utc",
+    [rawRevision]: day,
+  } : seed;
+});
 // Estados de mantención por kilometraje
 export type MaintenanceStatus =
   | "Al dia"
@@ -113,7 +162,9 @@ function runExclusive<T>(
 async function saveVehicles() {
   await AsyncStorage.setItem(
     STORAGE_KEY,
-    JSON.stringify(vehicles)
+    JSON.stringify(vehicles.map(vehicle => rawRevision in vehicle
+      ? { ...vehicle, revisionTecnica: vehicle[rawRevision] }
+      : vehicle))
   );
 }
 
@@ -125,7 +176,9 @@ export async function loadVehicles() {
     );
 
     if (data !== null) {
-      const savedVehicles: Vehicle[] = JSON.parse(data);
+      const savedVehicles: (Omit<Vehicle, "revisionTecnica"> & {
+        revisionTecnica?: unknown;
+      })[] = JSON.parse(data);
 
       if (!Array.isArray(savedVehicles)) {
         throw new Error(
@@ -136,9 +189,8 @@ export async function loadVehicles() {
       const restoredVehicles = savedVehicles.map(
         (vehicle) => ({
           ...vehicle,
-          revisionTecnica: new Date(
-            vehicle.revisionTecnica
-          ),
+          [rawRevision]: vehicle.revisionTecnica,
+          revisionTecnica: projectRevision(vehicle.revisionTecnica),
           mantencion: new Date(vehicle.mantencion),
         })
       );
@@ -171,14 +223,28 @@ export function getVehicleById(
 
 
 
-// Agregar vehículo
-export async function addVehicle(vehicle: Vehicle) {
+// Evaluar el dato documental original, nunca la proyección local de la pantalla.
+export function getVehicleTechnicalInspectionValidity(
+  id: string,
+  reference: DocumentaryDate
+): TechnicalInspectionValidity {
+  const vehicle = vehicles.find(item => String(item.id) === String(id));
+  if (!vehicle) throw new Error("Vehículo no encontrado.");
+  const raw = rawRevision in vehicle ? vehicle[rawRevision] : vehicle.revisionTecnica;
+  if (raw != null && typeof raw !== "string" && !(raw instanceof Date)) {
+    return { estado: "Fecha inválida", diasRestantes: null };
+  }
+  return getTechnicalInspectionValidity(raw, reference);
+}
+
+export async function addVehicle(vehicle: Vehicle, selectedDay?: string) {
   // Validar permisos antes de ingresar a la cola.
   const initialUserId =
     requireVehicleAdministrator().id;
 
   // Proteger los datos recibidos.
-  const snapshot = cloneVehicle(vehicle);
+  const snapshot: StoredVehicle = cloneVehicle(vehicle);
+  if (selectedDay !== undefined) Object.assign(snapshot, selectedRevision(selectedDay));
 
   return runExclusive(async () => {
     // Verificar identidad y permisos al ejecutar.
@@ -209,7 +275,7 @@ export async function addVehicle(vehicle: Vehicle) {
 
 
 // Actualizar vehículo
-export async function updateVehicle(vehicle: Vehicle) {
+export async function updateVehicle(vehicle: Vehicle, selectedDay?: string) {
   // Validar permisos antes de ingresar a la cola.
   const initialUserId =
     requireVehicleAdministrator().id;
@@ -230,11 +296,24 @@ export async function updateVehicle(vehicle: Vehicle) {
     }
 
     const previous = vehicles[index];
+    // Conservar el original de procedencia desconocida al sustituirlo por primera vez.
+    const preserveLegacy = selectedDay !== undefined &&
+      !previous.origenRevisionTecnica && !("revisionTecnicaHeredada" in previous);
 
     // Conservar el kilometraje y su trazabilidad.
     vehicles[index] = {
       ...previous,
       ...snapshot,
+      ...(preserveLegacy ? {
+        revisionTecnicaHeredada: rawRevision in previous
+          ? previous[rawRevision]
+          : previous.revisionTecnica?.toJSON(),
+      } : {}),
+      // Un formulario desactualizado no debe revertir una renovación posterior.
+      ...(selectedDay === undefined ? {
+        revisionTecnica: previous.revisionTecnica,
+        origenRevisionTecnica: previous.origenRevisionTecnica,
+      } : selectedRevision(selectedDay)),
 
       kilometraje: previous.kilometraje,
 

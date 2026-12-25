@@ -4,11 +4,12 @@ export type NotificationType =
   | "warning"
   | "info";
 
-export interface Notification {
+export type Notification = {
   id: string;
   title: string;
   description: string;
-  daysRemaining: number;
-  type: NotificationType;
   icon: string;
-}
+} & (
+  | { type: NotificationType; daysRemaining: number }
+  | { type: "warning"; daysRemaining: null; message: string }
+);

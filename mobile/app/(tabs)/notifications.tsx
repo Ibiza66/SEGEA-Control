@@ -29,6 +29,15 @@ type MaintenanceAlert = ReturnType<
   typeof getVehiclesWithMaintenanceAlerts
 >[number];
 
+function notificationText(notification: Notification) {
+  const days = notification.daysRemaining;
+  if (days === null) return notification.message;
+  if (days === 0) return "Vence hoy";
+  if (days === 1) return "Falta 1 día";
+  if (days === -1) return "Vencido hace 1 día";
+  return days < 0 ? `Vencido hace ${Math.abs(days)} días` : `Faltan ${days} días`;
+}
+
 export default function NotificationsTab() {
   const insets = useSafeAreaInsets();
 
@@ -314,7 +323,7 @@ export default function NotificationsTab() {
             {notifications.length > 0 && (
               <>
                 <Text style={styles.section}>
-                  Vencimientos por fecha
+                  Vencimientos y verificaciones
                 </Text>
 
                 {notifications.map((notification) => (
@@ -341,13 +350,7 @@ export default function NotificationsTab() {
                     </Text>
 
                     <Text style={styles.cardDate}>
-                      {notification.daysRemaining < 0
-                        ? `Vencido hace ${Math.abs(
-                            notification.daysRemaining
-                          )} días`
-                        : notification.daysRemaining === 0
-                          ? "Vence hoy"
-                          : `Faltan ${notification.daysRemaining} días`}
+                      {notificationText(notification)}
                     </Text>
                   </View>
                 ))}

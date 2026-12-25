@@ -17,16 +17,31 @@ const CIVIL = /^(\d{4})-(\d{2})-(\d{2})$/;
 // Formato que genera JSON.stringify para las fechas de vehículos.
 const SERIALIZED = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?Z$/;
 
-function civilDay(value: string): number {
+export function isCivilDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
   const parts = CIVIL.exec(value);
-  if (!parts || parts[1] === "0000") return NaN;
+  if (!parts) return false;
+  const [, year, month, day] = parts.map(Number);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
+}
 
-  // Comprobar los componentes evita normalizar, por ejemplo, el 31 de abril.
-  const date = new Date(value + "T00:00:00.000Z");
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
-    return NaN;
-  }
-  return date.getTime() / DAY_MS;
+function civilDay(value: string): number {
+  return isCivilDate(value) ? Date.parse(value + "T00:00:00.000Z") / DAY_MS : NaN;
+}
+
+export function localCalendarDate(date: Date): string {
+  const year = String(date.getFullYear()).padStart(4, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function isSerializedInstant(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const parts = SERIALIZED.exec(value);
+  return !!parts && isCivilDate(parts[1]);
 }
 
 function readDay(value: DocumentaryDate): number | "ausente" | "calendario desconocido" {
@@ -38,9 +53,7 @@ function readDay(value: DocumentaryDate): number | "ausente" | "calendario desco
   let date: Date;
   if (instant instanceof Date) {
     date = instant;
-  } else if (typeof instant === "string") {
-    const parts = SERIALIZED.exec(instant);
-    if (!parts || !Number.isFinite(civilDay(parts[1]))) return NaN;
+  } else if (isSerializedInstant(instant)) {
     date = new Date(instant);
   } else {
     return NaN;
@@ -52,10 +65,7 @@ function readDay(value: DocumentaryDate): number | "ausente" | "calendario desco
   if (value.calendario !== "local") return NaN;
 
   // El ordinal civil no depende de que el día local dure 23, 24 o 25 horas.
-  const year = String(date.getFullYear()).padStart(4, "0");
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return civilDay(`${year}-${month}-${day}`);
+  return civilDay(localCalendarDate(date));
 }
 
 /** Compara días de calendario. No determina aptitud ni autorización de salida. */

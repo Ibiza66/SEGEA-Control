@@ -1,5 +1,6 @@
 import { getEquipments, loadEquipments } from "./equipment.service";
-import { getVehicles, loadVehicles } from "./vehicle.service";
+import { getVehicles, getVehicleTechnicalInspectionValidity, loadVehicles } from "./vehicle.service";
+import { localCalendarDate } from "./technicalInspection.service";
 import { Notification } from "../types/notification";
 
 function daysBetween(date: Date) {
@@ -22,6 +23,7 @@ export async function getNotifications(): Promise<Notification[]> {
   await loadEquipments();
 
   const notifications: Notification[] = [];
+  const today = localCalendarDate(new Date());
 
   // ==========================
   // VEHÍCULOS
@@ -29,22 +31,29 @@ export async function getNotifications(): Promise<Notification[]> {
 
   for (const vehicle of getVehicles()) {
     // Revisión técnica
-    const revisionDays = daysBetween(vehicle.revisionTecnica);
+    const { diasRestantes } = getVehicleTechnicalInspectionValidity(vehicle.id, today);
 
-    if (revisionDays <= 30) {
-      notifications.push({
-  id: `${vehicle.id}-revision`,
-  title: "Revisión técnica",
-  description: vehicle.patente,
-  daysRemaining: revisionDays,
-  type:
-    revisionDays <= 0
-      ? "critical"
-      : revisionDays <= 7
-        ? "urgent"
-        : "warning",
-  icon: "🚗",
-});
+    if (diasRestantes === null || diasRestantes <= 30) {
+      const revision = {
+        id: `${vehicle.id}-revision`,
+        title: "Revisión técnica",
+        description: vehicle.patente,
+        icon: "🚗",
+      };
+      if (diasRestantes === null) {
+        notifications.push({
+          ...revision,
+          type: "warning",
+          daysRemaining: null,
+          message: "Verificación documental pendiente",
+        });
+      } else {
+        notifications.push({
+          ...revision,
+          type: diasRestantes <= 0 ? "critical" : diasRestantes <= 7 ? "urgent" : "warning",
+          daysRemaining: diasRestantes,
+        });
+      }
     }
 
     // Mantención
@@ -93,7 +102,10 @@ export async function getNotifications(): Promise<Notification[]> {
     }
   }
 
-  return notifications.sort(
-    (a, b) => a.daysRemaining - b.daysRemaining
-  );
+  // Los avisos sin plazo se muestran después de los vencimientos conocidos.
+  return notifications.sort((a, b) => {
+    if (a.daysRemaining === null) return b.daysRemaining === null ? 0 : 1;
+    if (b.daysRemaining === null) return -1;
+    return a.daysRemaining - b.daysRemaining;
+  });
 }

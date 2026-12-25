@@ -38,7 +38,9 @@ export interface Vehicle {
   estado: VehicleStatus;
 
   // Vencimientos y fechas programadas
-  revisionTecnica: Date;
+  // Proyección para los consumidores de Date. Puede faltar en registros incompletos.
+  revisionTecnica?: Date;
+  origenRevisionTecnica?: "selector" | "semilla-utc";
   mantencion: Date;
   permisoCirculacion?: string;
   soap?: string;

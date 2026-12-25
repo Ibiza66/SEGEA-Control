@@ -19,6 +19,7 @@ import { router } from "expo-router";
 
 import { addVehicle, updateVehicle, getVehicleById, getMaintenanceInfo } from "../../services/vehicle.service";
 import { getCurrentUser } from "../../services/auth.service";
+import { localCalendarDate } from "../../services/technicalInspection.service";
 import { syncVehicleMaintenanceTask } from "../../services/task.service";
 import { Vehicle, VehicleStatus } from "../../types/Vehicle";
 
@@ -54,9 +55,10 @@ export default function VehicleForm({
     vehicle?.estado ?? "Activo"
   );
 
-  const [revisionTecnica, setRevisionTecnica] = useState(
-    vehicle?.revisionTecnica ?? new Date()
-  );
+  const [selectedRevision, setSelectedRevision] = useState<string>();
+  const revisionTecnica = selectedRevision
+    ? new Date(selectedRevision + "T12:00:00")
+    : vehicle?.revisionTecnica;
 
   const [mantencion, setMantencion] = useState(
     vehicle?.mantencion ?? new Date()
@@ -183,9 +185,9 @@ export default function VehicleForm({
     setSaving(true);
     try {
       if (mode === "create") {
-        await addVehicle(nuevoVehiculo);
+        await addVehicle(nuevoVehiculo, selectedRevision);
       } else {
-        await updateVehicle(nuevoVehiculo);
+        await updateVehicle(nuevoVehiculo, selectedRevision);
       }
 
       try {
@@ -384,7 +386,7 @@ export default function VehicleForm({
             />
 
             <Text style={styles.dateText}>
-              {revisionTecnica.toLocaleDateString("es-CL")}
+              {revisionTecnica?.toLocaleDateString("es-CL") ?? "Sin registrar"}
             </Text>
 
             <Ionicons
@@ -396,14 +398,14 @@ export default function VehicleForm({
 
           {mostrarRevision && (
             <DateTimePicker
-              value={revisionTecnica}
+              value={revisionTecnica ?? new Date()}
               mode="date"
               display="default"
               onChange={(event, date) => {
                 setMostrarRevision(false);
 
-                if (date && event.type !== "dismissed") {
-                  setRevisionTecnica(date);
+                if (event.type === "set" && date && Number.isFinite(date.getTime())) {
+                  setSelectedRevision(localCalendarDate(date));
                 }
               }}
             />
