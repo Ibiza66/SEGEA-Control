@@ -8,6 +8,28 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F05 abierto · Decisión funcional confirmada
+
+Antes de iniciar actividades, el trabajador debe completar el checklist. La aplicación deberá evaluar automáticamente los requisitos operacionales, impedir la autorización ante una falla crítica y permitir continuar cuando se cumplan todos los requisitos sin esperar la revisión del inspector.
+
+La decisión distingue estado administrativo, vigencia documental, evaluación automática del checklist, aptitud operacional y revisión humana. La autorización sigue pendiente de implementación. SEGEA debe confirmar la clasificación crítica definitiva, el efecto de la revisión técnica vencida y las acciones posteriores a un rechazo humano.
+
+### F05 · Cálculo documental aislado · 25 de diciembre de 2026
+
+Se actualizaron los [requisitos](docs/01-Requisitos.md) y el [roadmap](docs/06-Roadmap.md). El [servicio de vigencia](mobile/src/services/technicalInspection.service.ts) distingue Vigente, Vence hoy, Vencida, Sin información y Fecha inválida. Compara días civiles con una referencia obligatoria y devuelve los días restantes cuando se pueden calcular. No determina aptitud ni modifica vehículos, alertas, checklist, aprobación o autorización.
+
+**Criterio técnico.** Se acepta una fecha civil `AAAA-MM-DD`. Para un objeto `Date` o un instante ISO serializado con `Z` se requiere indicar el calendario de origen, UTC o local. Usar local solo cuando se conozca que corresponde al calendario del dispositivo. Un vencimiento ambiguo devuelve Sin información con motivo diferenciado. Una referencia ambigua o inválida produce un error explícito. El cálculo evita convertir valores nulos a 1970. No puede reconstruir valores que ya hayan sido normalizados o convertidos a fechas antes de recibirlos.
+
+**Comprobaciones de este bloque desde `mobile/` con Node.js 24.16.0**
+
+- TypeScript local con `tsc --noEmit` sin errores.
+- `node scripts/tests/technicalInspection.unit.test.cjs` con `TZ` en `America/Santiago`, `UTC` y `Asia/Tokyo`. Pasaron los mismos 15 casos en cada zona. Se cubrieron límites de días, datos ausentes e inválidos, años bisiestos, serialización, cambios de horario e inmutabilidad.
+- Regresión de integración con 132 casos aprobados. Aislamiento de autenticación (10), tareas correctivas (14), flujo de inspecciones (25), migración histórica (16), exportación PDF (21), permisos de reportes (28) y aislamiento de vehículos (18).
+- Regresión unitaria de mantenciones correctivas (10) y generador de tareas (18), sin fallos. `git diff --check` sin errores.
+- Sin validación en dispositivo Android durante este bloque.
+
+**F05 sigue abierto.** No se migraron fechas ni se conectó el servicio a la interfaz o la persistencia. Los umbrales actuales de avisos de 0, 7 y 30 días se conservaron sin modificar el servicio de notificaciones. Sigue pendiente resolver la interpretación de fechas históricas ambiguas antes de integrar el cálculo.
+
 ## Antecedentes de sesiones anteriores
 
 Resultados históricos comunicados por la responsable del proyecto. No se volvieron a ejecutar en esta sesión ni se dispone aquí de un desglose por dispositivo o de fechas individuales de ejecución.

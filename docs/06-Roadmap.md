@@ -16,6 +16,12 @@ La [auditoría reflejada en el README](../README.md) describe el código. Las va
 | Reportes | Consulta y exportación PDF según rol. | Quedan comprobaciones visuales y de representación de datos históricos. |
 | Persistencia e identidad | AsyncStorage, archivos locales, migración histórica y cuentas locales de prueba para cuatro roles. | La API y los modelos MongoDB son independientes. No se encontró sincronización móvil ni autenticación móvil contra el servidor. |
 
+## Decisión confirmada y alcance de F05
+
+El [requisito de salida a terreno](01-Requisitos.md#decisión-funcional-confirmada-sobre-la-salida-a-terreno) queda pendiente de integración. El trabajador completará el checklist antes de iniciar actividades. La evaluación automática deberá impedir la autorización ante fallas críticas y permitir continuar sin esperar al inspector cuando se cumplan todos los requisitos operacionales.
+
+Mantener independientes el estado administrativo, la vigencia documental, el resultado automático del checklist, la aptitud operacional y la revisión humana. El primer bloque de F05 se limita al cálculo documental y sus pruebas. Quedan por confirmar la clasificación crítica definitiva, el efecto de una revisión técnica vencida y las medidas posteriores al rechazo humano.
+
 ## Hallazgos abiertos de Android
 
 Todos los hallazgos siguen pendientes. La última columna propone comprobaciones para documentar su resolución en una sesión posterior.
@@ -24,7 +30,7 @@ Todos los hallazgos siguen pendientes. La última columna propone comprobaciones
 | --- | --- | --- |
 | F05 | Incorporar la revisión técnica vencida a la evaluación de aptitud operacional del vehículo. | Comparar vehículos con revisión vigente y vencida. Documentar la regla aplicable antes de atribuir aptitud. |
 | F06 | Gestionar vehículos sin programación de mantenciones configurada. | Distinguir la falta de configuración del estado de una mantención programada. Revisar mensajes, alertas y tareas. |
-| F07 | Revisar por qué 13 respuestas en buen estado pueden producir «Por evaluar». | Contrastar el caso sin incidencias con observaciones y fallas críticas. Mantener la revisión humana y no habilitar aprobaciones automáticas sin validar las reglas de seguridad. |
+| F07 | Revisar por qué 13 respuestas en buen estado pueden producir «Por evaluar». | Contrastar el caso sin incidencias con observaciones y fallas críticas. Validar las reglas de seguridad antes de aplicar la autorización operacional automática, independiente de la revisión humana posterior. |
 | F08 | Corregir fechas ISO visibles directamente en la pantalla de reportes. | Contrastar la fecha mostrada con el dato guardado y revisar el resultado en Android. |
 | F09 | Identificar mejor los vehículos en los reportes autorizados. | Verificar los cuatro alcances sin revelar inventarios restringidos. El inventario general sigue reservado al administrador. |
 | F10 | Revisar superposiciones y áreas seguras en Android. | Comprobar que los controles y textos sean visibles y accesibles junto a las barras del sistema. |

@@ -23,6 +23,14 @@ La frecuencia diaria y la sustitución completa del papel son objetivos original
 | Supervisor administra vehículos y trabajadores | Difiere del código. El alta y la edición de vehículos son administrativas. Los miembros carecen de autorización uniforme por rol. |
 | Administrador gestiona usuarios, checklists y permisos | Parcial. Existen miembros locales, reglas fijas y gestión de ítems en la API. No se encontró administración móvil integrada de cuentas, permisos y catálogo remoto. |
 
+## Decisión funcional confirmada sobre la salida a terreno
+
+**Requisito pendiente de implementación.** El trabajador debe completar el checklist antes de iniciar sus actividades. La aplicación debe evaluar automáticamente los requisitos operacionales de seguridad. Una falla crítica, por ejemplo frenos en condición deficiente, debe impedir la autorización operacional. Cuando se cumplan todos los requisitos exigidos, el trabajador podrá continuar sin esperar la revisión posterior del inspector.
+
+Se deben distinguir el estado administrativo del vehículo, la vigencia documental, la evaluación automática del checklist, la aptitud operacional y el estado de revisión humana. Guardar el checklist o tener la revisión técnica vigente no acredita por sí solo la aptitud. Una revisión humana pendiente tampoco implica por sí sola que esté prohibido continuar.
+
+SEGEA aún debe confirmar la clasificación definitiva de elementos críticos, el tratamiento de la revisión técnica vencida y las acciones posteriores a un rechazo humano.
+
 ## Permisos efectivos en el móvil
 
 La sesión debe estar activa. El inspector aparece en el código aunque no figuraba en los tres perfiles originales. La matriz se refiere a los flujos móviles habituales.
