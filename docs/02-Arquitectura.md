@@ -1,0 +1,70 @@
+# 02 · Arquitectura
+
+[Inicio](../README.md) · Código de referencia `7051c8b`
+
+## Límites del sistema
+
+La revisión estática identificó dos proyectos independientes. Las flechas representan llamadas o dependencias encontradas en el código. No se ejecutaron los procesos.
+
+```text
+mobile/app (Expo Router)
+  ├── src/components y src/theme
+  └── src/services ── src/utils, src/config y src/types
+        ├── colecciones en memoria y AsyncStorage
+        ├── archivos locales y biblioteca de imágenes
+        └── plantilla HTML → Expo Print → Expo Sharing
+
+backend/src/server.ts → conexión MongoDB → escucha HTTP
+  app.ts → rutas → middleware → controladores → servicios → Mongoose
+```
+
+No se encontró un cliente HTTP que comunique los servicios móviles con Express. Los nombres similares de los servicios de vehículos e inspecciones corresponden a implementaciones distintas. La aplicación no utiliza el JWT del backend para restaurar su sesión.
+
+## Capas móviles
+
+| Ruta bajo `mobile/` | Función |
+| --- | --- |
+| `app/_layout.tsx`, `app/index.tsx`, `app/login.tsx` | Arranque, redirecciones y acceso. |
+| `app/(tabs)/` | Inicio, tareas, notificaciones y perfil de sesión. El perfil independiente en `app/profile.tsx` utiliza almacenamiento de perfil. |
+| `app/vehicles/`, `app/check-in/`, `app/inspections/` | Selección, alta y edición de vehículos, checklist, historial y revisión. |
+| `app/add-task.tsx`, `app/maintenance/` | Tareas manuales, registro, detalle y documentos de mantención. |
+| `app/equipment/`, `app/team/`, `app/reports/` | Equipos e inspecciones de equipos, miembros y reportes. |
+| `src/components/`, `src/theme/` | Formularios, tarjetas, navegación, controles y estilos reutilizables. |
+| `src/types/`, `src/data/` | Contratos TypeScript y colecciones iniciales locales. |
+| `src/config/`, `src/checklists/` | Reglas correctivas y checklist vehicular versionado en configuración. La inspección de equipos selecciona el checklist por categoría desde `src/checklists/`. |
+| `src/utils/`, `src/services/` | Permisos, almacenamiento de perfil y ajustes, validación, persistencia y operaciones del dominio. |
+
+### Arranque y sesión
+
+[RootLayout](../mobile/app/_layout.tsx) restaura la sesión con [auth.service.ts](../mobile/src/services/auth.service.ts) y carga en paralelo vehículos, miembros, tareas, inspecciones y mantenciones. Si falla la carga, presenta un error de inicialización y solicita reiniciar la aplicación. La ruta inicial pública y el ingreso se distinguen de las pantallas autenticadas.
+
+El servicio reconstruye el usuario a partir de cuentas locales de prueba. `src/contexts/AuthContext.tsx` solo declara un contexto inicial. Las restricciones de navegación se complementan con controles en pantallas y servicios, con cobertura desigual en miembros y equipos.
+
+### Inspección vehicular y tareas
+
+| Camino | Secuencia verificada en el código | Integración |
+| --- | --- | --- |
+| [Checklist visible](../mobile/app/check-in/checklist/vehicle.tsx) | `addInspection` → comprobación del registro → `updateVehicleMileage` → `syncVehicleMaintenanceTask` | Implementado. Ante incertidumbre conserva el registro en memoria para reintentar con el mismo ID. |
+| [Servicio por etapas](../mobile/src/services/inspectionWorkflow.service.ts) | Preparar operación pendiente → persistir inspección → procesar kilometraje → sincronizar preventiva → sincronizar correctivas → comprobar resultados y retirar pendiente | Parcial. No se encontraron llamadas de preparación, ejecución o recuperación desde las pantallas. |
+
+El validador compartido se encuentra en [inspectionWorkflowValidation.service.ts](../mobile/src/services/inspectionWorkflowValidation.service.ts). Su uso no implica que la pantalla ejecute todas las etapas recuperables. Los servicios [correctiveMaintenance.service.ts](../mobile/src/services/correctiveMaintenance.service.ts) y [correctiveTaskGenerator.ts](../mobile/src/services/correctiveTaskGenerator.ts) evalúan incidentes y generan o consolidan tareas según las [reglas correctivas](../mobile/src/config/correctiveMaintenanceRules.ts).
+
+### Mantenciones
+
+El [servicio de registro y recuperación](../mobile/src/services/maintenanceWorkflow.service.ts) verifica sesión administrativa, vehículo y tarea. Persiste la operación pendiente antes de completar las escrituras. Registra la mantención, aplica los cambios correspondientes al vehículo, completa la tarea y reevalúa la preventiva. Retira el pendiente al terminar.
+
+El layout intenta recuperar una operación pendiente con administrador activo. Las verificaciones de identidad y los controles de ejecución simultánea limitan repeticiones. Las escrituras se distribuyen entre varias colecciones. No se comprobó recuperación ante interrupciones físicas.
+
+### Reportes y archivos
+
+[report.service.ts](../mobile/src/services/report.service.ts) prepara los datos permitidos y verifica la sesión. [reportTemplate.ts](../mobile/src/templates/reportTemplate.ts) escapa contenido al producir HTML. [pdf.service.ts](../mobile/src/services/pdf.service.ts) comprueba disponibilidad de compartición, genera el PDF temporal y procura eliminarlo tras la operación. Los [documentos de mantención](../mobile/src/services/maintenanceDocument.service.ts) se gestionan por separado como archivos locales.
+
+## Backend
+
+[server.ts](../backend/src/server.ts) espera la conexión a MongoDB antes de iniciar la escucha. [app.ts](../backend/src/app.ts) configura CORS, JSON, rutas y middleware de errores. Los módulos montados son autenticación, vehículos, inspecciones e ítems de checklist. Los controladores delegan operaciones a servicios y estos utilizan modelos Mongoose.
+
+Los archivos vacíos de equipos, tareas y usuarios administrativos no constituyen módulos operativos. Véanse [modelos y persistencia](03-BaseDeDatos.md) y [contratos HTTP](04-API.md).
+
+## Alcance de la verificación
+
+Las [suites de integración](../mobile/scripts/tests/) usan un entorno Node con transpilación TypeScript y simulaciones de AsyncStorage y dependencias nativas. Comprueban lógica de servicios cuando se ejecutan. Su existencia no demuestra que una pantalla invoque esos servicios. No se ejecutaron pruebas ni se validaron dispositivos en esta revisión.
