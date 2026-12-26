@@ -6,11 +6,12 @@ import { router, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import GradientBackground from "@/src/components/layout/GradientBackground";
 import PrimaryButton from "@/src/components/ui/PrimaryButton";
+import TechnicalInspectionStatus from "@/src/components/vehicles/TechnicalInspectionStatus";
 import { Theme } from "@/src/theme/theme";
 import { loadVehicles, getVehicleById, updateVehicleMileage, getMaintenanceInfo } from "@/src/services/vehicle.service";
-import { addInspection, loadInspections, getInspectionById, getInspectionResult } from "@/src/services/inspection.service";
+import { prepareInspectionSubmission, loadInspections, getInspectionById, getInspectionResult } from "@/src/services/inspection.service";
 import { Inspection, ChecklistCondition } from "@/src/types/Inspection";
-import { getCurrentUser } from "@/src/services/auth.service";
+import { captureSessionCheck, getCurrentUser } from "@/src/services/auth.service";
 import { syncVehicleMaintenanceTask } from "@/src/services/task.service";
 import {
   VEHICLE_CHECKLIST_ITEMS,
@@ -41,12 +42,6 @@ const options = VEHICLE_CHECKLIST_CONDITIONS.map(
   })
 );
 
-function formatDate(value?: Date | string | null) {
-  if (!value) return "Sin registrar";
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString("es-CL");
-}
-
 export default function VehicleChecklistScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
@@ -71,7 +66,7 @@ export default function VehicleChecklistScreen() {
   const [submitted, setSubmitted] = useState(false);
   const busy = useRef(false);
   const saved = useRef(false);
-  const pendingRecord = useRef<Inspection | null>(null);
+  const [pendingRecord, setPendingRecord] = useState<Awaited<ReturnType<typeof prepareInspectionSubmission>> | null>(null);
   const [retrying, setRetrying] = useState(false);
   const locked = saving || submitted || retrying;
   const answered = checked.filter(v => v !== null).length;
@@ -116,9 +111,14 @@ export default function VehicleChecklistScreen() {
     if (!current) return;
     busy.current = true;
     setSaving(true);
+    let prepared = Boolean(pendingRecord);
     try {
       // Identidad obtenida de la sesión local de prueba.
-      const inspection: Inspection = pendingRecord.current ?? {
+      const verify = captureSessionCheck();
+      if (pendingRecord) await loadVehicles();
+      verify();
+      if (!validateWorker()) return;
+      const inspection: Inspection = pendingRecord?.inspection ?? {
         id: `INSP-${Date.now()}`,
         vehicleId: vehicle.id,
         inspector: "",
@@ -148,25 +148,29 @@ export default function VehicleChecklistScreen() {
   foto: photos[index] || undefined,
 })),
       };
-      pendingRecord.current = inspection;
+      const submission = pendingRecord ?? await prepareInspectionSubmission(inspection);
+      verify();
+      prepared = true;
+      setPendingRecord(submission);
       setRetrying(true);
-      await loadVehicles();
       await loadInspections();
+      verify();
       // Reintento con el mismo ID si el guardado anterior fue incierto.
       if (!validateWorker()) return;
       if (!getInspectionById(inspection.id)) {
         const latest = getVehicleById(inspection.vehicleId);
         if (!latest || inspection.kilometrajeActual === undefined ||
             inspection.kilometrajeActual < latest.kilometraje) {
-          pendingRecord.current = null;
+          setPendingRecord(null);
           setRetrying(false);
           Alert.alert("Kilometraje inválido", "Revisa el kilometraje vigente del vehículo antes de enviar.");
           return;
         }
-        await addInspection(inspection);
+        await submission.save();
+        verify();
       }
       const stored = getInspectionById(inspection.id);
-      if (!stored || stored.trabajadorId !== current.id ||
+      if (!stored || !submission.matches(stored) || stored.trabajadorId !== current.id ||
           stored.vehicleId !== inspection.vehicleId ||
           stored.kilometrajeActual === undefined || !stored.trabajadorNombre) {
         throw new Error("No se pudo verificar la inspección guardada.");
@@ -180,6 +184,7 @@ export default function VehicleChecklistScreen() {
         inspeccionId: stored.id,
         fecha: stored.fecha,
       });
+      verify();
       const maintenance = getMaintenanceInfo(updated);
       let taskMessage = "";
       try {
@@ -191,13 +196,18 @@ export default function VehicleChecklistScreen() {
         console.error("Error al sincronizar tarea de mantención:", taskError);
         taskMessage = "\nNo se pudo sincronizar la tarea de mantención. Informa al administrador. No repitas la inspección.";
       }
+      verify();
       saved.current = true;
       setSubmitted(true);
       setRetrying(false);
       Alert.alert("Inspección guardada", `Resultado: ${getInspectionResult(stored)}.\nKilometraje: ${updated.kilometraje.toLocaleString("es-CL")} km.\n${maintenance.mensaje}${taskMessage}\nPendiente de revisión. Este registro no autoriza la salida a terreno.`, [{ text: "OK", onPress: goBack }]);
     } catch (error) {
       console.error(error);
-      Alert.alert("Guardado no confirmado", "La inspección o el kilometraje pueden haberse guardado parcialmente. Reintenta sin cambiar los datos. Si el error persiste, informa al responsable.");
+      if (!prepared) {
+        Alert.alert("No se pudo preparar la inspección", "Comprueba la sesión, el vehículo y el kilometraje antes de reintentar.");
+      } else {
+        Alert.alert("Guardado no confirmado", "La inspección o el kilometraje pueden haberse guardado parcialmente. Reintenta sin cambiar los datos. Si el error persiste, informa al responsable.");
+      }
     } finally {
       busy.current = false;
       setSaving(false);
@@ -207,7 +217,7 @@ export default function VehicleChecklistScreen() {
   function confirmSend() {
     if (!vehicle || busy.current || saved.current) return;
     if (!validateWorker()) return;
-    if (pendingRecord.current) { void save(); return; }
+    if (pendingRecord) { void save(); return; }
     if (!/^\d+$/.test(km) || !Number.isSafeInteger(Number(km)) || (Number.isFinite(vehicle.kilometraje) && Number(km) < vehicle.kilometraje)) {
       Alert.alert("Kilometraje inválido", "Ingresa un kilometraje entero, no inferior al registrado. Si el odómetro fue reemplazado, informa al responsable.");
       return;
@@ -253,7 +263,12 @@ export default function VehicleChecklistScreen() {
               <Text style={styles.vehicleInfo}>Kilometraje: {typeof vehicle.kilometraje === "number" && Number.isFinite(vehicle.kilometraje) ? `${vehicle.kilometraje.toLocaleString("es-CL")} km` : "Sin registrar"}</Text>
               <Text style={styles.vehicleInfo}>Kilometraje actual (km) *</Text>
               <TextInput style={[styles.input, { minHeight: 48, marginBottom: 12 }]} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!locked} placeholder="Ej. 125150" placeholderTextColor={Theme.colors.textSecondary} />
-              <Text style={styles.vehicleInfo}>Revisión técnica: {formatDate(vehicle.revisionTecnica)}</Text>
+              {pendingRecord ? (
+                <TechnicalInspectionStatus evidence={pendingRecord.inspection.evidenciaRevisionTecnica} />
+              ) : (
+                <TechnicalInspectionStatus vehicleId={vehicle.id} />
+              )}
+              <Text style={styles.vehicleInfo}>Registrar la inspección no autoriza la salida a terreno.</Text>
               <Text style={styles.vehicleInfo}>Trabajador: {worker?.nombre} {worker?.apellido}</Text>
             </View>
             <Text style={styles.subtitle}>Revise cada punto antes de salir a terreno.</Text>

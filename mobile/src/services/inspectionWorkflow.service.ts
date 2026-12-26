@@ -4,17 +4,16 @@ import type {
   PendingInspectionWorkflow,
 } from "../types/InspectionWorkflow";
 
-import { getCurrentUser } from "./auth.service";
+import { captureSessionCheck, getCurrentUser } from "./auth.service";
 
 import {
   loadVehicles,
-  getVehicleById,
   processInspectionMileage,
 } from "./vehicle.service";
 
 import {
-  loadInspections,
-  getInspectionById,
+  persistInitialWorkflow,
+  verifyInspectionAuthor,
   persistWorkflowInspection,
 } from "./inspection.service";
 
@@ -47,22 +46,6 @@ function runExclusive<T>(
   );
 
   return result;
-}
-
-function requireWorker() {
-  const user = getCurrentUser();
-
-  if (
-    !user ||
-    !user.activo ||
-    user.rol !== "trabajador"
-  ) {
-    throw new Error(
-      "Solo un trabajador activo puede registrar una inspección."
-    );
-  }
-
-  return user;
 }
 
 function requireWorkflowPermission(
@@ -132,117 +115,27 @@ export async function getPendingInspectionWorkflow():
 export async function prepareInspectionWorkflow(
   inspection: Inspection
 ): Promise<PendingInspectionWorkflow> {
-  const initialUser = requireWorker();
-
+  const verify = captureSessionCheck();
   const snapshot: Inspection = JSON.parse(
-    JSON.stringify(inspection)
+    JSON.stringify({ ...inspection, evidenciaRevisionTecnica: undefined })
   );
+  verifyInspectionAuthor(snapshot);
 
   return runExclusive(async () => {
-    const user = requireWorker();
-
-    if (user.id !== initialUser.id) {
-      throw new Error(
-        "La sesión cambió antes de registrar la inspección."
-      );
-    }
-
+    verify();
     validateInspectionWorkflowInput(snapshot);
-
-    if (snapshot.trabajadorId !== user.id) {
-      throw new Error(
-        "No puedes registrar inspecciones de otro trabajador."
-      );
-    }
-
-    const workerName =
-      `${user.nombre} ${user.apellido}`.trim();
-
-    if (
-      snapshot.trabajadorNombre !== workerName
-    ) {
-      throw new Error(
-        "El nombre del trabajador no coincide con la sesión activa."
-      );
-    }
-
-    const pending =
-      await readPendingInspectionWorkflow();
-
+    const pending = await readPendingInspectionWorkflow();
+    verify();
     if (pending) {
       requireWorkflowPermission(pending);
-
       throw new Error(
         "Existe una inspección pendiente de finalizar. Debes recuperarla antes de registrar otra."
       );
     }
-
-    await loadVehicles();
-    await loadInspections();
-
-    const currentUser = requireWorker();
-
-    if (currentUser.id !== initialUser.id) {
-      throw new Error(
-        "La sesión cambió durante la validación."
-      );
-    }
-
-    const vehicle = getVehicleById(
-      snapshot.vehicleId
-    );
-
-    if (!vehicle) {
-      throw new Error(
-        "El vehículo asociado a la inspección no existe."
-      );
-    }
-
-    if (
-      !Number.isSafeInteger(vehicle.kilometraje) ||
-      vehicle.kilometraje < 0
-    ) {
-      throw new Error(
-        "El kilometraje almacenado del vehículo no es válido."
-      );
-    }
-
-    if (
-      snapshot.kilometrajeActual === undefined ||
-      snapshot.kilometrajeActual <
-        vehicle.kilometraje
-    ) {
-      throw new Error(
-        "El kilometraje ingresado es inferior al kilometraje registrado del vehículo."
-      );
-    }
-
-    if (getInspectionById(snapshot.id)) {
-      throw new Error(
-        "Ya existe una inspección con este identificador."
-      );
-    }
-
-    const now = new Date().toISOString();
-
-    const workflow: PendingInspectionWorkflow = {
-      version: 1,
-      inspection: snapshot,
-      etapa: "pendiente",
-      fechaInicio: now,
-      fechaActualizacion: now,
-      intentos: 0,
-      iniciadoPorId: currentUser.id,
-      iniciadoPorNombre: workerName,
-    };
-
-    await writePendingInspectionWorkflow(
-      workflow
-    );
-
-    return workflow;
+    return persistInitialWorkflow(snapshot);
   });
 }
+
 // ==========================================
 // EJECUCIÓN INTERNA DEL COORDINADOR
 // ==========================================

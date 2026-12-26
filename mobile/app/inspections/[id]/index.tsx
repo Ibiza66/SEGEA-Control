@@ -10,6 +10,7 @@ import {
   getVehicleById,
 } from "../../../src/services/vehicle.service";
 import { Inspection } from "../../../src/types/Inspection";
+import TechnicalInspectionStatus from "../../../src/components/vehicles/TechnicalInspectionStatus";
 import {
   loadInspections,
   getVisibleInspectionById,
@@ -323,6 +324,7 @@ export default function InspectionDetailScreen() {
               <Field label="Observaciones generales" value={inspection.observaciones || "Sin observaciones"} />
               {(inspection.fotos ?? []).filter(Boolean).map((foto, index) => <Image key={index} source={{ uri: foto }} style={styles.photo} />)}
             </View>
+            <TechnicalInspectionStatus evidence={inspection.evidenciaRevisionTecnica} />
             <Text style={styles.sectionTitle}>Resultados del checklist</Text>
             <View style={styles.card}>
               {!checklist.length && <Text style={styles.value}>Sin información del checklist.</Text>}

@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import GradientBackground from "../../src/components/layout/GradientBackground";
 import { Theme } from "../../src/theme/theme";
+import TechnicalInspectionStatus from "../../src/components/vehicles/TechnicalInspectionStatus";
 
 import {
   getVehicleById,
@@ -387,11 +388,7 @@ const realizarInspeccion = () => {
             value={formatDate(vehicle.mantencion)}
           />
 
-          <Item
-            icon="document-text"
-            label="Revisión Técnica"
-            value={formatDate(vehicle.revisionTecnica)}
-          />
+          <TechnicalInspectionStatus vehicleId={vehicle.id} />
         </View>
 
         <Text style={styles.sectionTitle}>Mantención preventiva</Text>

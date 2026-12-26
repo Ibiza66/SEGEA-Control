@@ -135,6 +135,17 @@ export function getCurrentUser(): User | null {
     : null;
 }
 
+// Detecta incluso cerrar y volver a iniciar sesión con la misma cuenta
+// mientras una operación espera al almacenamiento. No expone el usuario interno.
+export function captureSessionCheck() {
+  const session = currentUser;
+  return () => {
+    if (!session?.activo || currentUser !== session) {
+      throw new Error("La sesión cambió durante la operación.");
+    }
+  };
+}
+
 // Comprobar si existe una sesión activa
 export function isAuthenticated(): boolean {
   return currentUser !== null && currentUser.activo;

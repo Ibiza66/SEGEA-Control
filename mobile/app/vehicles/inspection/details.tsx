@@ -1,5 +1,6 @@
 
 import { useCallback, useState } from "react";
+import TechnicalInspectionStatus from "../../../src/components/vehicles/TechnicalInspectionStatus";
 import {
   Redirect,
   useFocusEffect,
@@ -179,6 +180,7 @@ export default function InspectionDetailsScreen() {
       </View>
 
       <View style={styles.card}>
+        <TechnicalInspectionStatus evidence={undefined} />
         <Text style={styles.label}>Fecha original</Text>
 
         <Text style={styles.value}>

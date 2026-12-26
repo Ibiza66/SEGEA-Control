@@ -6,6 +6,7 @@ import { Vehicle } from "../types/Vehicle";
 import { Maintenance } from "../types/Maintenance";
 import { getCurrentUser } from "./auth.service";
 import {
+  TECHNICAL_INSPECTION_VERSION,
   getTechnicalInspectionValidity,
   isCivilDate,
   isSerializedInstant,
@@ -17,10 +18,7 @@ import type {
   InspectionMileageResult,
 } from "../types/InspectionWorkflow";
 
-import {
-  loadInspections,
-  getInspectionById,
-} from "./inspection.service";
+import type { TechnicalInspectionEvidence } from "../types/Inspection";
 
 
 const STORAGE_KEY = "vehicles";
@@ -170,37 +168,45 @@ async function saveVehicles() {
 
 // Cargar vehículos
 export async function loadVehicles() {
-  return runExclusive(async () => {
-    const data = await AsyncStorage.getItem(
-      STORAGE_KEY
+  return runExclusive(() => restoreVehicles());
+}
+
+// Solo dentro de la cola vehicular. Una lectura documental no debe
+// inicializar el almacenamiento con una copia potencialmente desactualizada.
+async function restoreVehicles(verifySession?: () => void) {
+  verifySession?.();
+  const data = await AsyncStorage.getItem(
+    STORAGE_KEY
+  );
+  verifySession?.();
+
+  if (data !== null) {
+    const savedVehicles: (Omit<Vehicle, "revisionTecnica"> & {
+      revisionTecnica?: unknown;
+    })[] = JSON.parse(data);
+
+    if (!Array.isArray(savedVehicles)) {
+      throw new Error(
+        "El almacenamiento de vehículos no es válido."
+      );
+    }
+
+    const restoredVehicles = savedVehicles.map(
+      (vehicle) => ({
+        ...vehicle,
+        [rawRevision]: vehicle.revisionTecnica,
+        revisionTecnica: projectRevision(vehicle.revisionTecnica),
+        mantencion: new Date(vehicle.mantencion),
+      })
     );
 
-    if (data !== null) {
-      const savedVehicles: (Omit<Vehicle, "revisionTecnica"> & {
-        revisionTecnica?: unknown;
-      })[] = JSON.parse(data);
-
-      if (!Array.isArray(savedVehicles)) {
-        throw new Error(
-          "El almacenamiento de vehículos no es válido."
-        );
-      }
-
-      const restoredVehicles = savedVehicles.map(
-        (vehicle) => ({
-          ...vehicle,
-          [rawRevision]: vehicle.revisionTecnica,
-          revisionTecnica: projectRevision(vehicle.revisionTecnica),
-          mantencion: new Date(vehicle.mantencion),
-        })
-      );
-
-      vehicles.length = 0;
-      vehicles.push(...restoredVehicles);
-    } else {
-      await saveVehicles();
-    }
-  });
+    vehicles.length = 0;
+    vehicles.push(...restoredVehicles);
+  } else if (verifySession) {
+    throw new Error("No hay vehículos persistidos para preparar la inspección.");
+  } else {
+    await saveVehicles();
+  }
 }
 
 // Obtener copias independientes de los vehículos
@@ -224,17 +230,66 @@ export function getVehicleById(
 
 
 // Evaluar el dato documental original, nunca la proyección local de la pantalla.
-export function getVehicleTechnicalInspectionValidity(
-  id: string,
+function evaluateDocument(
+  vehicle: StoredVehicle,
   reference: DocumentaryDate
 ): TechnicalInspectionValidity {
-  const vehicle = vehicles.find(item => String(item.id) === String(id));
-  if (!vehicle) throw new Error("Vehículo no encontrado.");
   const raw = rawRevision in vehicle ? vehicle[rawRevision] : vehicle.revisionTecnica;
   if (raw != null && typeof raw !== "string" && !(raw instanceof Date)) {
     return { estado: "Fecha inválida", diasRestantes: null };
   }
   return getTechnicalInspectionValidity(raw, reference);
+}
+
+function requireStoredVehicle(id: string): StoredVehicle {
+  const vehicle = vehicles.find(item => String(item.id) === String(id));
+  if (!vehicle) throw new Error("Vehículo no encontrado.");
+  return vehicle;
+}
+
+export function getVehicleTechnicalInspectionValidity(id: string, reference: DocumentaryDate) {
+  return evaluateDocument(requireStoredVehicle(id), reference);
+}
+
+export function captureTechnicalInspectionEvidence(
+  id: string,
+  at = new Date()
+): TechnicalInspectionEvidence {
+  const vehicle = requireStoredVehicle(id);
+  const diaEvaluacion = localCalendarDate(at);
+  const result = evaluateDocument(vehicle, diaEvaluacion);
+  const raw = vehicle[rawRevision];
+  const source = vehicle.origenRevisionTecnica;
+  return Object.freeze({
+    fechaDocumental: isCivilDate(raw) ? raw : null,
+    estado: result.estado,
+    fechaEvaluacion: at.toISOString(),
+    diaEvaluacion,
+    ...(source === "selector" || source === "semilla-utc" ? { procedencia: source } : {}),
+    ...(result.estado === "Sin información" ? { motivo: result.motivo } : {}),
+    versionCalculo: TECHNICAL_INSPECTION_VERSION,
+  });
+}
+
+// La lectura y la captura comparten la cola de updateVehicle. Ninguna
+// renovación puede intercalarse entre ambas ni aportar cambios sin guardar.
+export function captureStoredInspectionEvidence(
+  vehicleId: string,
+  mileage: number | undefined,
+  verifySession: () => void
+) {
+  return runExclusive(async () => {
+    await restoreVehicles(verifySession);
+    verifySession();
+    const vehicle = requireStoredVehicle(vehicleId);
+    if (!Number.isSafeInteger(vehicle.kilometraje) || vehicle.kilometraje < 0) {
+      throw new Error("El kilometraje almacenado del vehículo no es válido.");
+    }
+    if (mileage === undefined || !Number.isSafeInteger(mileage) || mileage < vehicle.kilometraje) {
+      throw new Error("El kilometraje ingresado es inferior al kilometraje registrado del vehículo.");
+    }
+    return captureTechnicalInspectionEvidence(vehicleId);
+  });
 }
 
 export async function addVehicle(vehicle: Vehicle, selectedDay?: string) {
@@ -510,7 +565,8 @@ export async function processInspectionMileage(
       );
     }
 
-    // Consultar la inspección persistida.
+    // Cargar aquí para evitar un ciclo al capturar evidencia desde inspecciones.
+    const { loadInspections, getInspectionById } = await import("./inspection.service");
     await loadInspections();
 
     const user = getCurrentUser();

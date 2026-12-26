@@ -1,3 +1,7 @@
+import type { TechnicalInspectionEvidence } from "../types/Inspection";
+
+export const TECHNICAL_INSPECTION_VERSION = "1.0";
+
 // Una fecha civil no tiene hora. Para un instante se requiere conocer
 // cómo se registró el día (semillas UTC o selector local del dispositivo).
 export type DocumentaryDate =
@@ -8,7 +12,7 @@ export type DocumentaryDate =
   | { instante: Date | string; calendario: "UTC" | "local" };
 
 export type TechnicalInspectionValidity =
-  | { estado: "Vigente" | "Vence hoy" | "Vencida"; diasRestantes: number }
+  | { estado: Exclude<TechnicalInspectionEvidence["estado"], "Sin información" | "Fecha inválida">; diasRestantes: number }
   | { estado: "Sin información"; diasRestantes: null; motivo: "ausente" | "calendario desconocido" }
   | { estado: "Fecha inválida"; diasRestantes: null };
 

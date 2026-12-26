@@ -22,13 +22,16 @@ import {
   getVehicleInspections,
 } from "./vehicleInspection.service";
 
-import { getCurrentUser } from "./auth.service";
+import { captureSessionCheck, getCurrentUser } from "./auth.service";
+import type { PendingInspectionWorkflow } from "../types/InspectionWorkflow";
+import { captureStoredInspectionEvidence } from "./vehicle.service";
 
 import {
   validateInspectionWorkflowInput,
 } from "./inspectionWorkflowValidation.service";
 import {
   readPendingInspectionWorkflow,
+  writePendingInspectionWorkflow,
 } from "./inspectionWorkflowStorage.service";
 
 const STORAGE_KEY = "inspections";
@@ -136,6 +139,7 @@ function getOriginalInspectionData(
     proyectoNombre: inspection.proyectoNombre,
 
     fecha: inspection.fecha,
+    evidenciaRevisionTecnica: inspection.evidenciaRevisionTecnica,
 
     kilometrajeActual:
       inspection.kilometrajeActual,
@@ -919,57 +923,139 @@ async function insertInspection(
 // REGISTRO COMPATIBLE CON CHECK-IN ACTUAL
 // ==========================================
 
-export async function addInspection(
-  inspection: Inspection
-) {
-  const initialUser = requireWorker();
+type Channel = "direct" | "workflow";
+type Preparation = {
+  channel: Channel;
+  input: Inspection;
+  ready: Promise<Inspection>;
+};
 
-  const snapshot =
-    cloneInspection(inspection);
+// Solo operaciones sin confirmar en este proceso. Nunca expulsar un envío
+// fallido para recalcularlo silenciosamente al reintentar.
+const preparations = new Map<string, Preparation>();
+const MAX_PREPARATIONS = 32;
 
+function release(entry: Preparation) {
+  if (preparations.get(entry.input.id) === entry) preparations.delete(entry.input.id);
+}
+
+export function verifyInspectionAuthor(input: Inspection) {
+  const user = requireWorker();
+  if (input.trabajadorId !== user.id) {
+    throw new Error("No puedes registrar inspecciones de otro trabajador.");
+  }
+  if (input.trabajadorNombre !== `${user.nombre} ${user.apellido}`.trim()) {
+    throw new Error("El nombre del trabajador no coincide con la sesión activa.");
+  }
+  return user;
+}
+
+async function captureSubmission(input: Inspection, verify: () => void) {
+  const pending = await readPendingInspectionWorkflow();
+  verify();
+  if (pending?.inspection.id === input.id) {
+    throw new Error("Existe una inspección pendiente con este identificador.");
+  }
+  // No mantener la cola de inspecciones mientras se espera a la de vehículos.
+  await loadInspections();
+  verify();
+  if (getInspectionById(input.id)) {
+    throw new Error("Ya existe una inspección con este identificador.");
+  }
+  const evidence = await captureStoredInspectionEvidence(
+    input.vehicleId, input.kilometrajeActual, verify
+  );
+  return { ...input, evidenciaRevisionTecnica: evidence };
+}
+
+async function reserve(inspection: Inspection, channel: Channel, verify: () => void) {
+  verify();
+  const input = cloneInspection({ ...inspection, evidenciaRevisionTecnica: undefined });
+  verifyInspectionAuthor(input);
+  validateInspectionWorkflowInput(input);
+  let entry = preparations.get(input.id);
+  if (entry) {
+    if (entry.channel !== channel || !sameData(entry.input, input)) {
+      throw new Error("El identificador ya corresponde a otro envío.");
+    }
+  } else {
+    if (preparations.size >= MAX_PREPARATIONS) {
+      throw new Error("Hay demasiadas inspecciones sin confirmar. Reintenta los envíos pendientes.");
+    }
+    entry = { channel, input, ready: captureSubmission(input, verify) };
+    preparations.set(input.id, entry);
+  }
+  let snapshot: Inspection;
+  try {
+    snapshot = await entry.ready;
+  } catch (error) {
+    release(entry);
+    throw error;
+  }
+  verify();
+  return { entry, snapshot };
+}
+
+export async function prepareInspectionSubmission(inspection: Inspection) {
+  const verify = captureSessionCheck();
+  const { entry, snapshot } = await reserve(inspection, "direct", verify);
+  verify();
+  return {
+    inspection: cloneInspection(snapshot),
+    save: () => savePreparedInspection(entry, snapshot),
+    matches: (stored: Inspection) => sameOriginalInspection(stored, snapshot),
+  };
+}
+
+export async function addInspection(inspection: Inspection) {
+  const verify = captureSessionCheck();
+  const submission = await prepareInspectionSubmission(inspection);
+  verify();
+  await submission.save();
+  verify();
+}
+
+async function savePreparedInspection(entry: Preparation, snapshot: Inspection) {
+  const verify = captureSessionCheck();
+  verifyInspectionAuthor(snapshot);
   return runExclusive(async () => {
+    verify();
     await restoreInspections();
-
-    const user = requireWorker();
-
-    if (user.id !== initialUser.id) {
-      throw new Error(
-        "La sesión cambió durante el registro."
-      );
+    verify();
+    verifyInspectionAuthor(snapshot);
+    if (preparations.get(snapshot.id) !== entry || getInspectionById(snapshot.id)) {
+      release(entry);
+      throw new Error("Ya existe una inspección con este identificador.");
     }
-
-    validateInspectionWorkflowInput(
-      snapshot
-    );
-
-    if (
-      snapshot.trabajadorId !== user.id
-    ) {
-      throw new Error(
-        "No puedes registrar inspecciones de otro trabajador."
-      );
-    }
-
-    const workerName =
-      `${user.nombre} ${user.apellido}`.trim();
-
-    if (
-      snapshot.trabajadorNombre !==
-      workerName
-    ) {
-      throw new Error(
-        "El nombre del trabajador no coincide con la sesión."
-      );
-    }
-
-    if (getInspectionById(snapshot.id)) {
-      throw new Error(
-        "Ya existe una inspección con este identificador."
-      );
-    }
-
-    await insertInspection(snapshot);
+    await insertInspection(cloneInspection(snapshot));
+    release(entry);
+    verify();
   });
+}
+
+// El coordinador serializa la creación del marcador. Una vez persistido,
+// la recuperación depende exclusivamente de su copia durable.
+export async function persistInitialWorkflow(inspection: Inspection) {
+  const verify = captureSessionCheck();
+  const { entry, snapshot } = await reserve(inspection, "workflow", verify);
+  verify();
+  const author = verifyInspectionAuthor(snapshot);
+  const evidence = snapshot.evidenciaRevisionTecnica;
+  if (!evidence) throw new Error("Falta la evidencia de la inspección.");
+  const workflow: PendingInspectionWorkflow = {
+    version: 1,
+    inspection: cloneInspection(snapshot),
+    etapa: "pendiente",
+    fechaInicio: evidence.fechaEvaluacion,
+    fechaActualizacion: evidence.fechaEvaluacion,
+    intentos: 0,
+    iniciadoPorId: author.id,
+    iniciadoPorNombre: `${author.nombre} ${author.apellido}`.trim(),
+  };
+  await writePendingInspectionWorkflow(workflow, verify);
+  release(entry);
+  verify();
+  return workflow;
 }
 
 // ==========================================

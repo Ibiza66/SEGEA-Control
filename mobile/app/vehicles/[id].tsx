@@ -8,6 +8,7 @@ import {
 
 import {
   Alert,
+  ScrollView,
   Text,
   View,
   StyleSheet,
@@ -16,6 +17,7 @@ import {
 import GradientBackground from "@/src/components/layout/GradientBackground";
 import PrimaryButton from "@/src/components/ui/PrimaryButton";
 import { Theme } from "@/src/theme/theme";
+import TechnicalInspectionStatus from "@/src/components/vehicles/TechnicalInspectionStatus";
 
 import {
   loadVehicles,
@@ -141,7 +143,7 @@ export default function VehicleDetailScreen() {
 
   return (
     <GradientBackground>
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
           <Text style={styles.title}>
             {vehicle.marca} {vehicle.modelo}
@@ -164,10 +166,7 @@ export default function VehicleDetailScreen() {
             {vehicle.kilometraje.toLocaleString("es-CL")} km
           </Text>
 
-          <Text style={styles.item}>
-            Revisión técnica:{" "}
-            {vehicle.revisionTecnica?.toLocaleDateString("es-CL") ?? "Sin registrar"}
-          </Text>
+          <TechnicalInspectionStatus vehicleId={vehicle.id} />
 
           <Text style={styles.item}>
             Mantención:{" "}
@@ -181,12 +180,17 @@ export default function VehicleDetailScreen() {
             />
           )}
         </View>
-      </View>
+      </ScrollView>
     </GradientBackground>
   );
 }
 
 const styles = StyleSheet.create({
+  content: {
+    padding: Theme.spacing.lg,
+    paddingTop: Theme.spacing.xxxl,
+    paddingBottom: Theme.spacing.xxxl,
+  },
   container: {
     flex: 1,
     padding: Theme.spacing.lg,

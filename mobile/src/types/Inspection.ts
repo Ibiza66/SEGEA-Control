@@ -67,6 +67,16 @@ export interface ChecklistResult {
   motivoNoAplica?: string;
 }
 
+export type TechnicalInspectionEvidence = Readonly<{
+  fechaDocumental: string | null;
+  estado: "Vigente" | "Vence hoy" | "Vencida" | "Sin información" | "Fecha inválida";
+  fechaEvaluacion: string;
+  diaEvaluacion: string;
+  procedencia?: "selector" | "semilla-utc";
+  motivo?: "ausente" | "calendario desconocido";
+  versionCalculo: string;
+}>;
+
 export interface Inspection {
   id: string;
   vehicleId: string;
@@ -91,6 +101,7 @@ export interface Inspection {
   // Fechas
   fecha: string;
   fechaRevision?: string;
+  evidenciaRevisionTecnica?: TechnicalInspectionEvidence;
 
   // Estado anterior: compatibilidad temporal
   estado: InspectionStatus;

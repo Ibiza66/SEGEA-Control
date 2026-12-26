@@ -112,6 +112,7 @@ export default function ManualSearchScreen() {
               filteredVehicles.map((vehicle) => (
                 <VehicleCard
                   key={vehicle.id}
+                  checkInVehicleId={vehicle.id}
                   patente={vehicle.patente}
                   marca={vehicle.marca}
                   modelo={vehicle.modelo}

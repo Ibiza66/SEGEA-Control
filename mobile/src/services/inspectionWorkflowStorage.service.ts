@@ -298,7 +298,8 @@ function validateWorkflowTransition(
   }
 }
 export async function writePendingInspectionWorkflow(
-  workflow: PendingInspectionWorkflow
+  workflow: PendingInspectionWorkflow,
+  verifySession?: () => void
 ): Promise<void> {
 
   // Crear una copia independiente antes
@@ -348,6 +349,7 @@ export async function writePendingInspectionWorkflow(
     }
   }
 
+  verifySession?.();
   await AsyncStorage.setItem(
     STORAGE_KEY,
     JSON.stringify(snapshot)

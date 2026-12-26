@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { VehicleStatus } from "../../types/Vehicle";
+import TechnicalInspectionStatus from "../vehicles/TechnicalInspectionStatus";
 import { Theme } from "@/src/theme/theme";
 
 type Props = {
@@ -18,6 +19,7 @@ type Props = {
   kilometraje: number;
   estado: VehicleStatus;
   foto?: string;
+  checkInVehicleId?: string;
   onPress: () => void;
 };
 
@@ -29,6 +31,7 @@ export default function VehicleCard({
   kilometraje,
   estado,
   foto,
+  checkInVehicleId,
   onPress,
 }: Props) {
   const estadoColor =
@@ -80,6 +83,7 @@ export default function VehicleCard({
         </View>
       </View>
 
+      {checkInVehicleId && <TechnicalInspectionStatus vehicleId={checkInVehicleId} />}
       <View style={styles.footer}>
         <View
           style={[
