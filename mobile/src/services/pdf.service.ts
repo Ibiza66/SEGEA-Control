@@ -2,6 +2,7 @@
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import * as FileSystem from "expo-file-system/legacy";
+import { captureSessionCheck } from "./auth.service";
 
 import {
   loadReportSnapshot,
@@ -49,6 +50,13 @@ export async function generateReportPDF(): Promise<void> {
   }
 
   const initialUser = requireReportSession();
+  const checkContinuity = captureSessionCheck();
+
+  function verifyExportSession() {
+    const user = verifyReportSession(initialUser);
+    checkContinuity();
+    return user;
+  }
 
   if (!canExportReports(initialUser)) {
     throw new Error(
@@ -65,7 +73,7 @@ export async function generateReportPDF(): Promise<void> {
     const sharingAvailable =
       await Sharing.isAvailableAsync();
 
-    verifyReportSession(initialUser);
+    verifyExportSession();
 
     if (!sharingAvailable) {
       throw new Error(
@@ -77,7 +85,7 @@ export async function generateReportPDF(): Promise<void> {
       await loadReportSnapshot();
 
     const currentUser =
-      verifyReportSession(initialUser);
+      verifyExportSession();
 
     if (
       snapshot.user.id !== currentUser.id ||
@@ -98,7 +106,7 @@ export async function generateReportPDF(): Promise<void> {
       snapshot.vehicleIdentities
     );
 
-    verifyReportSession(initialUser);
+    verifyExportSession();
 
     const pdf = await Print.printToFileAsync({
       html,
@@ -107,13 +115,15 @@ export async function generateReportPDF(): Promise<void> {
     temporaryPdfUri = pdf.uri;
 
     const exportUser =
-      verifyReportSession(initialUser);
+      verifyExportSession();
 
     if (!canExportReports(exportUser)) {
       throw new Error(
         "La sesión actual no permite compartir el reporte."
       );
     }
+
+    checkContinuity();
 
     // Una vez iniciada la compartición, el archivo
     // puede ser requerido por otra aplicación.

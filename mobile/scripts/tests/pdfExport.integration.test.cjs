@@ -41,6 +41,7 @@ const {
 const {
   login,
   logout,
+  captureSessionCheck,
   getCurrentUser,
 } = require("../../src/services/auth.service.ts");
 
@@ -1522,6 +1523,37 @@ test(
     );
   }
 );
+
+for (const [name, hook] of [
+  ["P22 - Reingreso de la misma cuenta durante disponibilidad", "beforeAvailability"],
+  ["P23 - Reingreso de la misma cuenta durante impresión", "beforePrint"],
+]) {
+  test(name, async () => {
+    await prepareTest(REPORT_WORKER);
+    const originalSession = captureSessionCheck();
+    configurePdfMock({
+      [hook]: async () => {
+        await logout();
+        await login(REPORT_WORKER.correo, PASSWORD);
+      },
+    });
+
+    await assert.rejects(generateReportPDF(), /La sesión cambió/);
+    assert.throws(originalSession, /La sesión cambió/);
+    assert.equal(getCurrentUser()?.id, REPORT_WORKER.id);
+    assertCallSequence(hook === "beforePrint"
+      ? ["isAvailableAsync", "printToFileAsync", "deleteAsync"]
+      : ["isAvailableAsync"]);
+    assert.deepEqual(getTemporaryFiles(), []);
+
+    // Reintentar en la sesión nueva sin reiniciar el servicio ni el historial.
+    configurePdfMock({ [hook]: null });
+    await generateReportPDF();
+    assertCallCount("shareAsync", 1);
+    assertCallCount("printToFileAsync", hook === "beforePrint" ? 2 : 1);
+    assert.equal(getTemporaryFiles().length, 1);
+  });
+}
 
 // ==========================================
 // EJECUCIÓN DE PRUEBAS

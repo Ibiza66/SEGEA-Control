@@ -19,7 +19,7 @@
 | F09.4 · Captura inmutable | Técnicamente aprobada. Validación física agrupada pendiente. |
 | F09.5 · Reportes | Técnicamente aprobada para inspecciones pendientes. Validación física agrupada pendiente. |
 | F09.6 · PDF | Técnicamente aprobada. Validación física agrupada pendiente. |
-| F09.7 · Regresión y Android | Pendiente de integración y validación física agrupada al finalizar M5.7.6.6.7.4. |
+| F09.7 · Regresión y Android | Técnicamente aprobada. F09 integral permanece abierto hasta la validación física agrupada. |
 
 **Contrato de F09.2.** [ReportVehicleIdentity](mobile/src/types/ReportVehicleIdentity.ts) conserva el identificador original de la inspección autorizada. Solo `resolved` admite una identidad con identificador coincidente, una fuente y al menos un campo entre patente, marca y modelo. [formatReportVehicleIdentity](mobile/src/utils/reportVehicleIdentity.ts) produce texto plano. Distingue `inspection_snapshot` de `current_vehicle`, siempre rotulada «Ficha actual». Conserva la referencia sin convertirla a número. Las referencias ausentes, no textuales o con espacios exteriores se omiten. Una identidad resuelta incompatible, vacía o mal formada se indica como inconsistente.
 
@@ -88,6 +88,20 @@ Pasaron 26 casos de F09.6 y 392 de regresión, 418 distintos y 658 ejecuciones i
 **Pruebas automatizadas en Node.** [reportFixtures.cjs](mobile/scripts/tests/reportFixtures.cjs) separa el vehículo contextual de otro exclusivo del inventario. [reportPermissions.integration.test.cjs](mobile/scripts/tests/reportPermissions.integration.test.cjs) pasa el diccionario, comprueba la identidad permitida y ajusta los conteos administrativos a dos vehículos, conservando las exclusiones. Los [23 casos de F09.6](mobile/scripts/tests/reportPdfVehicleIdentity.integration.test.cjs) comprueban HTML, escape único, claves especiales, aislamiento, coherencia con pantalla, estructura, estados y exportación por los cuatro roles con módulos nativos simulados. Pasaron los 392 casos anteriores y los 23 nuevos, 415 casos distintos y 655 ejecuciones en la ronda completa con 120 temporales por zona (America/Santiago, UTC y Asia/Tokyo). TypeScript y `git diff --check` sin errores. ESLint sin errores, con una advertencia anterior de `getReportTitle` en permisos entre las 12 generales.
 
 **Matriz física agrupada pendiente.** En Android exportar con los cuatro roles, contrastar la misma inspección en pantalla y PDF, editar el vehículo y volver a comprobar la identidad original. Revisar migradas, descriptores parciales, referencias y etiquetas extensas, procedencia, anchura, saltos, legibilidad, encabezados y paginación. Verificar cambios de sesión, bloqueo de concurrencia, errores, reintentos, compartición y temporales. Las pruebas de HTML no acreditan el diseño impreso. No se realizaron pruebas físicas. Sigue pendiente conectar Check-in con el coordinador recuperable. F09.7 no iniciada. F09 y M5.7.6.6.7.4 siguen abiertos. F05 integral, F06.2 y F07 esperan confirmación empresarial.
+
+### F09.7 · Auditoría desde `95e86be`
+
+La identificación está implementada desde la captura directa hasta las filas pendientes de Reportes y el HTML del PDF. Se verificaron alcance contextual de los cuatro roles, inventario administrativo separado, captura original, ficha actual rotulada, exclusión de reconstrucción en migradas y admisión de capturas mínimas. La [trazabilidad, los límites y la matriz Android](docs/Validacion-F09.md) detallan cada requisito y el flujo recuperable que aún debe integrarse con Check-in.
+
+**Regresión definitiva.** Se conservaron los 419 casos, incluida la prueba transversal de captura, persistencia, edición y comparación de Reportes con HTML. P22 y P23 fallaron antes de corregir el servicio y pasaron después. La ronda final aprobó 421 casos únicos y 661 ejecuciones, con 120 temporales por zona en America/Santiago, UTC y Asia/Tokyo. TypeScript sin emisión, ESLint de los tres archivos móviles y comprobación del diff sin errores. ESLint general sin errores y con 12 advertencias anteriores.
+
+**Continuidad de sesión corregida.** Comparar solo usuario y rol permitía reanudar una exportación anterior tras reingresar con la misma cuenta. `generateReportPDF` conserva los permisos y comprueba la sesión original mediante `captureSessionCheck()` desde el inicio hasta la entrega. Se cancela antes de compartir y se intenta limpiar el temporal si ya se imprimió. Una entrega iniciada no se revoca. P22 y P23 verifican también el reintento autorizado. La [matriz agrupada](docs/Validacion-F09.md) conserva el escenario I para Android. Sin pruebas físicas. F09.7 técnicamente aprobada tras repetir la regresión completa. F09 integral y M5.7.6.6.7.4 siguen abiertos. F10 no iniciada. F05 integral, F06.2 y F07 quedan para revisión empresarial en un bloque independiente.
+
+### Formatos de checklist de SEGEA pendientes de confirmación
+
+SEGEA utiliza checklists en papel. Falta comprobar con los documentos originales si los formatos varían por sector, proyecto, cliente o tipo de activo. Queda pendiente revisar los checklists originales de vehículos y equipos, ejemplos completados, la correspondencia de formatos con sectores o proyectos, los ítems obligatorios, los criterios de criticidad, las condiciones de bloqueo operacional y los requisitos específicos de clientes.
+
+**Propuesta arquitectónica pendiente de evaluación empresarial.** Considerar formatos configurables, asignables por contexto y versionados, que conserven para cada inspección los ítems y las reglas vigentes al realizarla. La empresa aún debe confirmar la necesidad. Los 13 ítems vehiculares y sus reglas provisionales permanecen intactos.
 
 ## F08 · Presentación de fechas en reportes · M5.7.6.6.7.4
 

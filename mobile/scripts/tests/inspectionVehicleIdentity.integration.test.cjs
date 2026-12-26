@@ -14,6 +14,8 @@ const vehicles = require("../../src/services/vehicle.service.ts");
 const workflow = require("../../src/services/inspectionWorkflow.service.ts");
 const markers = require("../../src/services/inspectionWorkflowStorage.service.ts");
 const { loadReportSnapshot } = require("../../src/services/report.service.ts");
+const { formatReportDates } = require("../../src/utils/reportPresentation.ts");
+const { buildReportHTML } = require("../../src/templates/reportTemplate.ts");
 const { formatReportVehicleIdentity: format } = require("../../src/utils/reportVehicleIdentity.ts");
 const { createReportLegacyInspections } = require("./reportFixtures.cjs");
 
@@ -56,6 +58,34 @@ async function onlyRecord() {
 async function projection() {
   return (await loadReportSnapshot()).vehicleIdentities[input.id];
 }
+
+test("F09.7 · Del envío directo al reporte y HTML tras editar la ficha", async () => {
+  const fields = { ...original, marca: "Toyota & <Sur>" };
+  await save("vehicles", [{ ...vehicle, ...fields }]);
+  const submission = await inspections.prepareInspectionSubmission(input);
+  await submission.save();
+  const stored = await onlyRecord();
+  check(stored, fields);
+  await edit();
+  await vehicles.loadVehicles();
+  const current = vehicles.getVehicleById(vehicle.id);
+  for (const [key, value] of Object.entries(changed)) assert.equal(current[key], value);
+
+  const snapshot = await loadReportSnapshot();
+  const { generatedAt, inspections: records, vehicleIdentities, tasks, members, scope } = snapshot;
+  assert.equal(records.length, 1);
+  assert.equal(records[0].estado, "Pendiente");
+  assert.equal(vehicleIdentities[input.id].identity.source, "inspection_snapshot");
+  const [item] = formatReportDates(generatedAt, records, vehicleIdentities).pendingItems;
+  assert.equal(item.inspectionId, input.id);
+  assert.equal(item.vehicleLabel, "AA-BB-11 · Toyota & <Sur> Hilux");
+  const html = buildReportHTML(snapshot.vehicles, tasks, records, members, scope, vehicleIdentities);
+  const cell = html.split("<h2>Inspecciones</h2>")[1].match(/<td>([^<]*)<\/td>/)[1];
+  assert.equal(cell, "AA-BB-11 · Toyota &amp; &lt;Sur&gt; Hilux");
+  assert.equal(cell.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"), item.vehicleLabel);
+  assert.doesNotMatch(html, /CC-DD-22|Ford|Ranger|Ficha actual/);
+  assert.deepEqual(await onlyRecord(), stored);
+});
 
 test("La preparación usa almacenamiento actualizado, descarta datos inyectados y protege copias", async () => {
   await save("vehicles", [{ ...vehicle, ...changed }]);
