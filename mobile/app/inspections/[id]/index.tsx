@@ -26,11 +26,8 @@ import { inspectorPresentation } from "../../../src/utils/inspectionInspector";
 import type { User } from "../../../src/types/User";
 import { getCurrentUser } from "../../../src/services/auth.service";
 
-function formatDate(value?: string) {
-  if (!value) return "Sin registrar";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("es-CL");
-}
+import { formatInspectionDate } from "../../../src/utils/dateFormatting";
+import { formatReviewDate } from "../../../src/utils/inspectionReviewDate";
 
 
 export default function InspectionDetailScreen() {
@@ -143,6 +140,7 @@ export default function InspectionDetailScreen() {
       ? storedInspection
       : undefined;
 
+  const reviewDate = inspection ? formatReviewDate(inspection) : null;
   const isHistorical =
     !!inspection &&
     isLegacyInspection(inspection);
@@ -319,7 +317,8 @@ export default function InspectionDetailScreen() {
               </View>
               <View style={[styles.badge, { backgroundColor: statusColor }]}><Text style={styles.badgeText}>{inspection.estado}</Text></View>
               <Field label="Trabajador responsable" value={inspection.trabajadorNombre || "Sin identificar"} />
-              <Field label="Fecha de realización" value={formatDate(inspection.fecha)} />
+              <Field label="Fecha de realización" value={formatInspectionDate(inspection.fecha)} />
+              {reviewDate !== null && <Field label="Fecha de revisión" value={reviewDate} />}
               <Field label={isHistorical ? "Registro histórico" : "Revisión humana"} value={inspectorPresentation(inspection).display} />
               <Field label="Observaciones generales" value={inspection.observaciones || "Sin observaciones"} />
               {(inspection.fotos ?? []).filter(Boolean).map((foto, index) => <Image key={index} source={{ uri: foto }} style={styles.photo} />)}
@@ -354,7 +353,6 @@ export default function InspectionDetailScreen() {
                 </Text>
               ) : !pending ? <>
                 <Field label="Resultado" value={inspection.estado} />
-                <Field label="Fecha de revisión" value={formatDate(inspection.fechaRevision)} />
                 <Field label="Observaciones de revisión" value={inspection.observacionesRevision || "Sin registrar"} />
                 {inspection.estado === "Rechazada" && <Field label="Motivo del rechazo" value={inspection.motivoRechazo || "Sin registrar"} />}
               </> : !canReview ? <Text style={styles.value}>{inspectorPresentation(inspection).summary}</Text> : <>

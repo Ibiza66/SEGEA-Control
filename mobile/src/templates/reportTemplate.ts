@@ -7,6 +7,7 @@ import { vehicleLabel } from "../utils/reportPresentation";
 
 import type { ReportScope } from "../utils/reportPermissions";
 import { isLegacyInspection } from "../utils/inspectionPermissions";
+import { formatReviewDate } from "../utils/inspectionReviewDate";
 import { inspectorPresentation } from "../utils/inspectionInspector";
 import { formatInspectionDate, formatInstantDateTime } from "../utils/dateFormatting";
 
@@ -579,6 +580,7 @@ ${
   las inspecciones provenientes del sistema anterior
   se conservan para consulta. Sus estados originales
   no equivalen a una validación de las reglas actuales.
+  La fecha histórica corresponde a la realización. Fecha de revisión sin registrar.
 </div>
 `
     : ""
@@ -601,6 +603,7 @@ ${
       inspections.length
         ? inspections.map((i) => {
           const historical = isLegacyInspection(i);
+          const reviewDate = historical ? null : formatReviewDate(i);
 
           return `
             <tr>
@@ -619,7 +622,8 @@ ${
                 ${escapeHTML(inspectorPresentation(i).summary)}
 </td>
 
-              <td>${inspectionDateCell(i.fecha, historical)}</td>
+              <td>${reviewDate === null ? inspectionDateCell(i.fecha, historical)
+                : `Realización: ${inspectionDateCell(i.fecha, historical)}<br/>Revisión: ${escapeHTML(reviewDate)}`}</td>
 
               <td>${getStatusHTML(i.estado)}</td>
 

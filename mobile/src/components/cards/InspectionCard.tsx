@@ -1,11 +1,13 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { formatInspectionDate } from "../../utils/dateFormatting";
 
 type Props = {
   vehicle: string;
   plate: string;
   inspector: string;
   fecha: string;
+  reviewDate: string | null;
   estado: string;
   onPress: () => void;
 };
@@ -15,6 +17,7 @@ export default function InspectionCard({
   plate,
   inspector,
   fecha,
+  reviewDate,
   estado,
   onPress,
 }: Props) {
@@ -55,8 +58,9 @@ export default function InspectionCard({
   </Text>
 
   <Text style={styles.subtitle}>
-    {new Date(fecha).toLocaleDateString("es-CL")}
+    Realización: {formatInspectionDate(fecha)}
   </Text>
+  {reviewDate !== null && <Text style={styles.subtitle}>Revisión: {reviewDate}</Text>}
 
   <Text
     style={[

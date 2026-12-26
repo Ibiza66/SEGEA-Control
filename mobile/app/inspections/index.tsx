@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import AppInput from "../../src/components/ui/AppInput";
 import InspectionCard from "../../src/components/cards/InspectionCard";
+import { formatReviewDate } from "../../src/utils/inspectionReviewDate";
 import { inspectorPresentation } from "../../src/utils/inspectionInspector";
 import GradientBackground from "../../src/components/layout/GradientBackground";
 
@@ -305,6 +306,7 @@ export default function InspectionsScreen() {
                       plate={vehicle?.patente ?? "-"}
                       inspector={inspectorPresentation(inspection).display}
                       fecha={inspection.fecha}
+                      reviewDate={formatReviewDate(inspection)}
                       estado={inspection.estado}
                       onPress={() =>
                         router.push({

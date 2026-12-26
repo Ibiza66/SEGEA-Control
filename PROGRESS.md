@@ -8,6 +8,18 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F12 · Fecha y hora de revisión humana desde `381a50f`
+
+**F12 técnicamente aprobada.** Validación física agrupada en Android pendiente. M5.7.6.6.7.4 sigue abierta. F13 sin iniciar.
+
+**Diagnóstico.** El servicio de inspecciones guarda la realización en `fecha` y establece `fechaRevision` en UTC al aprobar o rechazar. El detalle descartaba la hora y dependía de la zona del dispositivo. El listado, el historial vehicular y el PDF omitían la fecha de revisión. La migración desde `vehicleInspections` conserva la fecha original sin acreditar un instante de revisión.
+
+**Presentación.** [formatReviewDate](mobile/src/utils/inspectionReviewDate.ts) utiliza F08 para decisiones finales. Se distinguen realización y revisión en las tarjetas, el detalle, el historial y la celda de fecha del PDF. Los instantes se muestran en America/Santiago con 24 horas. Una fecha civil conserva solo el día. Se omite la fecha de revisión en pendientes y se distingue entre «Sin registrar», «Fecha inválida» y «Fecha sin confirmar». El PDF mantiene el literal histórico y explica la ausencia de fecha de revisión en la nota histórica. La fecha por sí sola no identifica al revisor. Sin cambios de captura, almacenamiento, permisos, evaluación, autorización ni evidencias.
+
+**Automatización.** [15 pruebas nuevas](mobile/scripts/tests/inspectionReviewDates.integration.test.cjs) y 437 anteriores aprobadas. 452 casos distintos y 722 ejecuciones satisfactorias, incluidos 135 casos temporales por zona en America/Santiago, UTC y Asia/Tokyo. Aprobación y rechazo con reloj controlado y almacenamiento simulado, recarga al día siguiente y comparación con el HTML del PDF. TypeScript y ESLint de los ocho archivos móviles sin errores ni advertencias. ESLint general con 10 advertencias previas y sin errores. Diff comprobado sin errores.
+
+**Matriz física agrupada · Android pendiente.** Aprobar y rechazar en instantes distintos de la realización, reabrir la aplicación y comparar listado, detalle, historial y PDF generado bajo los roles autorizados. Verificar medianoche, cambio de zona del dispositivo, fechas civiles, pendientes con resultado automático, registros anteriores sin hora, migrados, inválidos y ambiguos. Revisar saltos de línea, recortes y paginación del PDF. Sin pruebas físicas en este bloque.
+
 ## F11 · Nombres de inspectores en registros históricos desde `244053d`
 
 **F11 técnicamente aprobada.** Validación física agrupada en Android pendiente. [F11](docs/06-Roadmap.md#hallazgos-abiertos-de-android) distingue un nombre anterior de una identidad respaldada por el registro. F12 y F13 no iniciadas. M5.7.6.6.7.4 sigue abierta.

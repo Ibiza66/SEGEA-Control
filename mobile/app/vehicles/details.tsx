@@ -1,4 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
+import { formatInspectionDate } from "../../src/utils/dateFormatting";
+import { formatReviewDate } from "../../src/utils/inspectionReviewDate";
 import { inspectorPresentation } from "../../src/utils/inspectionInspector";
 import {
   router,
@@ -561,6 +563,7 @@ const realizarInspeccion = () => {
             </Text>
           ) : (
             inspections.map((inspection) => {
+              const reviewDate = formatReviewDate(inspection);
               const inspectionColor =
                 inspection.estado === "Aprobada"
                   ? Theme.colors.success
@@ -621,7 +624,7 @@ const realizarInspeccion = () => {
                 >
                   <View style={styles.inspectionHeader}>
                     <Text style={styles.inspectionDate}>
-                      {formatDate(inspection.fecha)}
+                      Realización: {formatInspectionDate(inspection.fecha)}
                     </Text>
 
                     <Ionicons
@@ -640,6 +643,9 @@ const realizarInspeccion = () => {
                   <Text style={styles.observation}>
                     {inspectorPresentation(inspection).display}
                   </Text>
+                  {reviewDate !== null && (
+                    <Text style={styles.observation}>Revisión: {reviewDate}</Text>
+                  )}
 
                   <View
                     style={[
@@ -903,6 +909,7 @@ const styles = StyleSheet.create({
   },
 
   inspectionDate: {
+    flexShrink: 1,
     fontWeight: "700",
     fontSize: 16,
     color: Theme.colors.text,

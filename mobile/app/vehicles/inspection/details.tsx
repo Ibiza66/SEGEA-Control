@@ -182,11 +182,13 @@ export default function InspectionDetailsScreen() {
 
       <View style={styles.card}>
         <TechnicalInspectionStatus evidence={undefined} />
-        <Text style={styles.label}>Fecha original</Text>
+        <Text style={styles.label}>Fecha original de realización</Text>
 
         <Text style={styles.value}>
           {inspection.fecha}
         </Text>
+        <Text style={styles.label}>Fecha de revisión</Text>
+        <Text style={styles.value}>Sin registrar</Text>
 
         <Text style={styles.label}>
           Registro histórico
