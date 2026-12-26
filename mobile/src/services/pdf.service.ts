@@ -94,7 +94,8 @@ export async function generateReportPDF(): Promise<void> {
       snapshot.tasks,
       snapshot.inspections,
       snapshot.members,
-      snapshot.scope
+      snapshot.scope,
+      snapshot.vehicleIdentities
     );
 
     verifyReportSession(initialUser);

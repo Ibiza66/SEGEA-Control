@@ -13,7 +13,10 @@ function isDataRecord(value: unknown) {
     Object.values(Object.getOwnPropertyDescriptors(value)).every(field => "value" in field);
 }
 
-function vehicleLabel({ id, vehicleId }: PendingRow, identities: Identities) {
+export function vehicleLabel(
+  { id, vehicleId }: Pick<Inspection, "id" | "vehicleId">,
+  identities: Identities
+) {
   // Solo la entrada propia de esta inspección. No invocar accesores ni buscar por vehículo.
   const row = identities && !Array.isArray(identities) && typeof id === "string" &&
     id.length > 0 && id.trim() === id

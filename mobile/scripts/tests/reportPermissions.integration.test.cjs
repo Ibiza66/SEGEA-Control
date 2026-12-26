@@ -171,7 +171,8 @@ function createHTML(snapshot) {
     snapshot.tasks,
     snapshot.inspections,
     snapshot.members,
-    snapshot.scope
+    snapshot.scope,
+    snapshot.vehicleIdentities
   );
 }
 
@@ -614,9 +615,10 @@ test(
 
       assert.equal(
         snapshot.vehicles.length,
-        isAdmin ? 1 : 0
+        isAdmin ? 2 : 0
       );
       if (!isAdmin) assertNoGeneralData(snapshot);
+      assert.ok(createHTML(snapshot).includes("REPORT-CONTEXT"));
 
       assert.equal(
         createHTML(snapshot).includes(
@@ -987,7 +989,7 @@ test(
 
       assert.equal(
         recovered.vehicles.length,
-        1
+        2
       );
 
       assert.equal(
@@ -1163,7 +1165,7 @@ test(
           assertSummaryValue(
             cards,
             label,
-            1
+            label === "Vehículos" ? 2 : 1
           );
         } else {
           assert.equal(

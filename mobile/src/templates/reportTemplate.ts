@@ -2,6 +2,8 @@ import type { Vehicle } from "../types/Vehicle";
 import type { Task } from "../types/Task";
 import type { Inspection } from "../types/Inspection";
 import type { Member } from "../types/Member";
+import type { ReportSnapshot } from "../services/report.service";
+import { vehicleLabel } from "../utils/reportPresentation";
 
 import type { ReportScope } from "../utils/reportPermissions";
 import { isLegacyInspection } from "../utils/inspectionPermissions";
@@ -150,7 +152,8 @@ export function buildReportHTML(
   tasks: Task[],
   inspections: Inspection[],
   members: Member[],
-  scope: ReportScope
+  scope: ReportScope,
+  vehicleIdentities: ReportSnapshot["vehicleIdentities"] = {}
 ): string {
   const isGeneral = scope === "general";
 
@@ -214,27 +217,6 @@ export function buildReportHTML(
     return vehicles.length
       ? ((value / vehicles.length) * 100).toFixed(1)
       : "0";
-  }
-
-  function getVehicleLabel(
-    inspection: Inspection
-  ): string {
-    if (isGeneral) {
-      const vehicle = vehicles.find(
-        (v) => v.id === inspection.vehicleId
-      );
-
-      if (vehicle) {
-        return `
-          ${escapeHTML(vehicle.marca)}
-          ${escapeHTML(vehicle.modelo)}
-          <br/>
-          ${escapeHTML(vehicle.patente)}
-        `;
-      }
-    }
-
-    return escapeHTML(inspection.vehicleId);
   }
 
   const generatedAt = escapeHTML(formatInstantDateTime(new Date()));
@@ -636,7 +618,7 @@ ${
 
           return `
             <tr>
-              <td>${getVehicleLabel(i)}</td>
+              <td>${escapeHTML(vehicleLabel(i, vehicleIdentities))}</td>
 
               <td>
                 ${escapeHTML(

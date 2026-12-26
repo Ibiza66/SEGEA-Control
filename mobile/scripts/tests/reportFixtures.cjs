@@ -291,7 +291,9 @@ function createReportMember() {
 
 async function seedReportStorage() {
   const vehicles = [
-    createReportVehicle(),
+    // El inventario privado conserva centinelas distintos de la identidad autorizada.
+    { ...createReportVehicle(), id: "INVENTORY-ONLY", patente: "ZZ-ZZ-99" },
+    createWorkflowVehicle({ marca: "REPORT-CONTEXT", modelo: "Modelo autorizado" }),
   ];
 
   const tasks = [
