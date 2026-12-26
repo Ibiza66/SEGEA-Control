@@ -94,7 +94,7 @@ F09.4 guarda una [instantánea de identidad](03-BaseDeDatos.md) en las nuevas in
 | Estado | Funciones |
 | --- | --- |
 | Implementado | Búsqueda de vehículos, control de kilometraje, tareas preventivas, correctivas manuales, documentos de mantención, recuperación de mantenciones, alertas calculadas y PDF por rol. |
-| Parcial | Gestión de equipos con inspector fijo en su formulario, miembros sin correspondencia completa con cuentas, cambio de contraseña sin actualización acreditada, recuperación de inspecciones y generación automática de correctivas desde la interfaz. |
+| Parcial | Gestión de equipos sin identificación acreditada del inspector en el formulario, miembros sin correspondencia completa con cuentas, cambio de contraseña sin actualización acreditada, recuperación de inspecciones y generación automática de correctivas desde la interfaz. |
 | Pendiente | Lectura de QR y NFC, checklist de equipos dentro de check-in, bandeja individual de tareas y sincronización móvil con la API. |
 
 ## Evidencia

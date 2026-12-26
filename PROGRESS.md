@@ -8,6 +8,30 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F11 · Nombres de inspectores en registros históricos desde `244053d`
+
+**F11 técnicamente aprobada.** Validación física agrupada en Android pendiente. [F11](docs/06-Roadmap.md#hallazgos-abiertos-de-android) distingue un nombre anterior de una identidad respaldada por el registro. F12 y F13 no iniciadas. M5.7.6.6.7.4 sigue abierta.
+
+**Origen del hallazgo.** En [Inspection](mobile/src/types/Inspection.ts), `inspector` es un campo de compatibilidad. El [servicio de inspecciones](mobile/src/services/inspection.service.ts) prepara el checklist con el autor en `trabajador*` y sin revisor. Al aprobar o rechazar registra el ID, nombre e instante de la revisión y copia el nombre a `inspector`. Las [semillas anteriores](mobile/src/data/inspections.ts) contienen nombres sin esos metadatos. La migración desde `vehicleInspections` hacia `inspections` conserva el texto y estado originales y marca el origen histórico. La lista usaba el nombre anterior como inspector o indicaba revisión pendiente si faltaba. El historial y el detalle empleaban criterios distintos. Una migrada no admite revisión aunque su estado original diga «Pendiente».
+
+**Criterio aplicado.** [inspectionInspector.ts](mobile/src/utils/inspectionInspector.ts) utiliza el registro ya autorizado y el detector histórico existente. En migradas y en el detalle de la colección original se presenta el nombre con rol no confirmado o «Inspector no registrado». En actuales y anteriores se distingue una revisión pendiente de una decisión sin trazabilidad. Solo se presenta como nombre de revisión el campo específico con decisión compatible, ID e instante válido. Se reutilizó el analizador de [dateFormatting.ts](mobile/src/utils/dateFormatting.ts) sin cambiar formatos. En pantalla se distingue el antecedente no acreditado y en el PDF se conserva el resumen, con aclaración en el encabezado para filas históricas y escape HTML en la plantilla. No se resuelven nombres desde la cuenta que consulta, el trabajador ni el inventario.
+
+**Equipos.** El [formulario](mobile/app/equipment/inspection/create.tsx) escribía un nombre fijo en `equipmentInspections`. Las altas nuevas dejan el campo vacío. La ficha y el detalle indican el carácter no confirmado de los nombres guardados. No es posible distinguir por el texto qué registros previos procedían del valor fijo. No se eliminaron ni corrigieron retrospectivamente. Se actualizaron las referencias al inspector fijo en requisitos, base de datos y roadmap.
+
+**Límites.** Los metadatos locales permiten presentar lo registrado, sin certificar identidad externa. No se modificaron servicios, modelos, migración, controles de sesión, permisos, respuestas, evidencia F05 o F09, evaluación automática, autorización operacional ni acciones de revisión humana.
+
+**Validación automatizada.** [11 casos nuevos](mobile/scripts/tests/inspectionInspector.integration.test.cjs) y 426 previos aprobados. Total de 437 casos diferentes y 677 ejecuciones, incluidos 120 temporales por zona en America/Santiago, UTC y Asia/Tokyo. Se probó la migración y la revisión con almacenamiento simulado, la salida HTML y el guardado de equipos mediante TSX con dependencias simuladas. TypeScript sin emisión, ESLint de los 12 archivos móviles y comprobación del diff sin errores. ESLint general con 10 advertencias anteriores y sin errores.
+
+**Matriz física agrupada en Android.** Todos los escenarios están pendientes. Usar cuentas y datos de prueba, conservar capturas anonimizadas por rol y reutilizar los PDF de la [matriz F09](docs/Validacion-F09.md). No se realizaron pruebas físicas.
+
+| Caso | Comprobación pendiente |
+|---|---|
+| Trabajador y supervisor | Comparar lista, historial vehicular y detalle de una inspección pendiente. Verificar autor separado y ausencia de migradas en pantalla y PDF. |
+| Inspector y administrador | Consultar una migrada con nombre y otra sin él, incluso con estado original pendiente. Comparar detalle original si está disponible, lista, historial y PDF. Revisar el aviso de rol no confirmado, la legibilidad del encabezado y la ausencia de acciones de revisión. |
+| Registros anteriores | Usar datos de prueba sin trazabilidad, aprobados, rechazados y pendientes. Verificar que los nombres previos no se atribuyan a un revisor autenticado y comprobar textos largos y acentuados. |
+| Cambio de sesión | Tras una aprobación y un rechazo de prueba, reabrir con otro usuario autorizado. Contrastar nombres almacenados, autor, estado y evidencias originales. |
+| Equipos | Crear una inspección y reabrir la ficha y el detalle. Comprobar ausencia de nombre prefijado y conservación de los nombres anteriores con rol no confirmado. |
+
 ## F10 · Áreas seguras en Android desde `1a516bd`
 
 **F10 técnicamente aprobada.** M5.7.6.6.7.4 sigue abierta y queda pendiente la validación física agrupada en Android. El [alcance original](docs/06-Roadmap.md#hallazgos-abiertos-de-android) es mantener visibles y accesibles los textos y controles próximos a las barras del sistema. No se dispone de una reproducción física por pantalla en esta sesión.

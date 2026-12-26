@@ -51,7 +51,7 @@ export default function InspectionCard({
   </Text>
 
   <Text style={styles.inspector}>
-    Inspector: {inspector}
+    {inspector}
   </Text>
 
   <Text style={styles.subtitle}>

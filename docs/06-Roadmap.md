@@ -12,7 +12,7 @@ La [auditoría reflejada en el README](../README.md) describe el código. Las va
 | --- | --- | --- |
 | Vehículos e inspecciones | Alta, búsqueda, edición, check-in manual, checklist de 13 puntos, kilometraje, historial y revisión humana. | Las reglas de evaluación son provisionales. El registro de una inspección no autoriza la salida a terreno. |
 | Tareas y mantenciones | Sincronización preventiva desde el check-in, correctivas manuales, documentos y recuperación de mantenciones al iniciar con administrador activo. | El servicio recuperable de inspecciones incluye generación de correctivas, pero no se encontró su ejecución completa desde la pantalla. |
-| Equipos y miembros | Gestión local, inspecciones de equipos y avisos calculados de calibración y vencimiento. | El formulario de inspección de equipos utiliza un inspector fijo. Miembros y usuarios autenticados siguen separados. |
+| Equipos y miembros | Gestión local, inspecciones de equipos y avisos calculados de calibración y vencimiento. | El formulario de inspección de equipos deja el inspector sin registrar. Miembros y usuarios autenticados siguen separados. |
 | Reportes | Consulta y exportación PDF según rol. | Quedan comprobaciones visuales y de representación de datos históricos. |
 | Persistencia e identidad | AsyncStorage, archivos locales, migración histórica y cuentas locales de prueba para cuatro roles. | La API y los modelos MongoDB son independientes. No se encontró sincronización móvil ni autenticación móvil contra el servidor. |
 

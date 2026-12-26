@@ -1,4 +1,5 @@
 import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
+import { unconfirmedName } from "../../src/utils/inspectionInspector";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
@@ -208,7 +209,7 @@ useFocusEffect(
         </Text>
 
         <Text>
-          Inspector: {inspection.inspector}
+          {unconfirmedName(inspection.inspector)}
         </Text>
 
         <Text>

@@ -57,7 +57,8 @@ export default function CreateInspectionScreen() {
     await addEquipmentInspection({
       id: Date.now().toString(),
       equipmentId: equipment.id,
-      inspector: "Constanza",
+      // El formulario de equipos no acredita una revisión humana.
+      inspector: "",
       fecha: new Date().toLocaleDateString("es-CL"),
       estado: "Pendiente",
       checklist: items,

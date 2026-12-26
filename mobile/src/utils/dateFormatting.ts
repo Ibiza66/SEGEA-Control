@@ -74,6 +74,11 @@ function parseInstant(value: unknown): number | string {
   return Date.parse(utc) - sign * (hours * 60 + minutes) * 60_000;
 }
 
+/** Valida un instante persistido sin interpretar una fecha civil como hora de revisión. */
+export function isStoredInstant(value: unknown): boolean {
+  return typeof value === "string" && typeof parseInstant(value) === "number";
+}
+
 function presentInstant(value: unknown, includeTime: boolean): string {
   const ms = parseInstant(value);
   if (typeof ms === "string") return ms;

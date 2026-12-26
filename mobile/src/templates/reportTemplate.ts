@@ -7,6 +7,7 @@ import { vehicleLabel } from "../utils/reportPresentation";
 
 import type { ReportScope } from "../utils/reportPermissions";
 import { isLegacyInspection } from "../utils/inspectionPermissions";
+import { inspectorPresentation } from "../utils/inspectionInspector";
 import { formatInspectionDate, formatInstantDateTime } from "../utils/dateFormatting";
 
 function escapeHTML(value: unknown): string {
@@ -58,21 +59,6 @@ function inspectionDateCell(value: Inspection["fecha"], historical: boolean): st
   const label = formatInspectionDate(value);
   // R22 conserva el texto inválido como evidencia, escapado una sola vez.
   return escapeHTML(label === "Fecha inválida" && typeof value === "string" ? value : label);
-}
-
-function getInspectorLabel(i: Inspection): string {
-  if (isLegacyInspection(i)) return i.inspector || "No registrado";
-
-  if (i.inspectorId?.trim() && i.fechaRevision &&
-      !Number.isNaN(new Date(i.fechaRevision).getTime())) {
-    return i.inspectorNombre || i.inspector || "Inspector no identificado";
-  }
-
-  if (i.estado !== "Pendiente" || i.estadoRevision === "Revisada") {
-    return "Revisión sin trazabilidad";
-  }
-
-  return "Pendiente de revisión";
 }
 
 function getPriorityLabel(priority: Task["prioridad"]): string {
@@ -603,7 +589,7 @@ ${
     <tr>
       <th>Vehículo</th>
       <th>Trabajador</th>
-      <th>Inspector</th>
+      <th>Revisión humana${historicas ? "<br/>(históricas: rol no confirmado)" : ""}</th>
       <th>Fecha</th>
       <th>Estado</th>
       <th>Origen</th>
@@ -630,7 +616,7 @@ ${
               </td>
 
               <td>
-  ${escapeHTML(getInspectorLabel(i))}
+                ${escapeHTML(inspectorPresentation(i).summary)}
 </td>
 
               <td>${inspectionDateCell(i.fecha, historical)}</td>

@@ -1,4 +1,5 @@
 import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
+import { unconfirmedName } from "../../../src/utils/inspectionInspector";
 
 import { useCallback, useState } from "react";
 import TechnicalInspectionStatus from "../../../src/components/vehicles/TechnicalInspectionStatus";
@@ -188,11 +189,11 @@ export default function InspectionDetailsScreen() {
         </Text>
 
         <Text style={styles.label}>
-          Inspector registrado originalmente
+          Registro histórico
         </Text>
 
         <Text style={styles.value}>
-          {inspection.inspector || "Sin información"}
+          {unconfirmedName(inspection.inspector)}
         </Text>
 
         <Text style={styles.label}>

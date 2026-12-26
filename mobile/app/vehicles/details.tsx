@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { inspectorPresentation } from "../../src/utils/inspectionInspector";
 import {
   router,
   useLocalSearchParams,
@@ -637,18 +638,8 @@ const realizarInspeccion = () => {
                   </Text>
 
                   <Text style={styles.observation}>
-                    Inspector:{" "}
-                    {inspection.inspectorNombre ||
-                      (inspection.estado === "Pendiente"
-                        ? "Pendiente de revisión"
-                        : "Sin identificar")}
+                    {inspectorPresentation(inspection).display}
                   </Text>
-
-                  {!inspection.inspectorNombre && inspection.inspector && (
-                    <Text style={styles.observation}>
-                      Nombre registrado anteriormente: {inspection.inspector}
-                    </Text>
-                  )}
 
                   <View
                     style={[

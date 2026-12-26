@@ -1,4 +1,5 @@
 import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
+import { unconfirmedName } from "../../../src/utils/inspectionInspector";
 import { useLocalSearchParams } from "expo-router";
 import {
   StyleSheet,
@@ -39,9 +40,9 @@ export default function InspectionDetailsScreen() {
           {inspection.fecha}
         </Text>
 
-        <Text style={styles.label}>Inspector</Text>
+        <Text style={styles.label}>Registro de inspección</Text>
         <Text style={styles.value}>
-          {inspection.inspector}
+          {unconfirmedName(inspection.inspector)}
         </Text>
 
         <Text style={styles.label}>Estado</Text>

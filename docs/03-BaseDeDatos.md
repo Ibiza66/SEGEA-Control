@@ -30,7 +30,7 @@ Los [tipos móviles](../mobile/src/types/) describen las siguientes relaciones l
 - El resultado automático, el estado de la inspección y la información de revisión son conceptos separados. La versión de reglas encontrada es `1.0-provisional`.
 - `Maintenance` registra tipo, vehículo, tarea asociada en el flujo de cierre, taller, fecha, trabajos, kilometraje, documentos y responsable. Los datos de patente, marca y modelo también constan en el registro.
 - `Member` identifica a un miembro operativo. `User` identifica una cuenta autenticada. No existe una vinculación completa para derivar la bandeja personal del trabajador desde las asignaciones.
-- `EquipmentInspection` mantiene una relación con el equipo. Su formulario actual utiliza un nombre de inspector fijo.
+- `EquipmentInspection` mantiene una relación con el equipo. Desde F11, el formulario guarda `inspector` como cadena vacía en las nuevas inspecciones. Los nombres anteriores se conservan con rol no confirmado.
 
 ## Identidad vehicular de la inspección · F09.4
 

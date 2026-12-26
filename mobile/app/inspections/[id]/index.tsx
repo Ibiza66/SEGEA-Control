@@ -21,6 +21,7 @@ import {
   canReviewInspection,
   isLegacyInspection,
 } from "../../../src/utils/inspectionPermissions";
+import { inspectorPresentation } from "../../../src/utils/inspectionInspector";
 
 import type { User } from "../../../src/types/User";
 import { getCurrentUser } from "../../../src/services/auth.service";
@@ -319,8 +320,7 @@ export default function InspectionDetailScreen() {
               <View style={[styles.badge, { backgroundColor: statusColor }]}><Text style={styles.badgeText}>{inspection.estado}</Text></View>
               <Field label="Trabajador responsable" value={inspection.trabajadorNombre || "Sin identificar"} />
               <Field label="Fecha de realización" value={formatDate(inspection.fecha)} />
-              <Field label="Inspector responsable" value={inspection.inspectorNombre || (pending ? "Pendiente de revisión" : "Sin identificar")} />
-              {!inspection.inspectorNombre && !!inspection.inspector && <Field label="Nombre registrado anteriormente (rol no confirmado)" value={inspection.inspector} />}
+              <Field label={isHistorical ? "Registro histórico" : "Revisión humana"} value={inspectorPresentation(inspection).display} />
               <Field label="Observaciones generales" value={inspection.observaciones || "Sin observaciones"} />
               {(inspection.fotos ?? []).filter(Boolean).map((foto, index) => <Image key={index} source={{ uri: foto }} style={styles.photo} />)}
             </View>
@@ -357,7 +357,7 @@ export default function InspectionDetailScreen() {
                 <Field label="Fecha de revisión" value={formatDate(inspection.fechaRevision)} />
                 <Field label="Observaciones de revisión" value={inspection.observacionesRevision || "Sin registrar"} />
                 {inspection.estado === "Rechazada" && <Field label="Motivo del rechazo" value={inspection.motivoRechazo || "Sin registrar"} />}
-              </> : !canReview ? <Text style={styles.value}>Pendiente de revisión por un inspector autorizado.</Text> : <>
+              </> : !canReview ? <Text style={styles.value}>{inspectorPresentation(inspection).summary}</Text> : <>
                 <Text style={styles.label}>Observaciones de revisión</Text>
                 <TextInput style={styles.input} multiline value={observaciones} onChangeText={setObservaciones} placeholder="Ingresar observaciones..." />
                 <Text style={styles.label}>Motivo del rechazo (obligatorio para rechazar)</Text>
