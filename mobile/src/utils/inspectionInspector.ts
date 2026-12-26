@@ -22,12 +22,19 @@ export function inspectorPresentation(row: Inspection) {
   }
 
   const name = text(row.inspectorNombre);
+  const role = row.inspectorRol === "administrador" ? "Administrador"
+    : row.inspectorRol === "inspector" ? "Inspector" : undefined;
   const decided = row.estado === "Aprobada" || row.estado === "Rechazada";
   const recorded = decided &&
+    (row.inspectorRol === undefined || role !== undefined) &&
     (row.estadoRevision === "Revisada" || row.estadoRevision === undefined) &&
     text(row.inspectorId).length > 0 && isStoredInstant(row.fechaRevision);
   if (recorded && name) {
-    return { display: `Revisión registrada por: ${name}`, summary: name };
+    return {
+      display: `Responsable de revisión: ${name}${role ? " · " + role : ""}`,
+      summary: name,
+      role,
+    };
   }
 
   const pending = row.estado === "Pendiente" && row.estadoRevision !== "Revisada" &&

@@ -99,6 +99,8 @@ export interface Inspection {
   // Inspector que revisa el checklist
   inspectorId?: string;
   inspectorNombre?: string;
+  // Rol de la sesión al decidir. No se deduce en registros anteriores.
+  inspectorRol?: "inspector" | "administrador";
   inspectorRut?: string;
 
   // Compatibilidad con registros anteriores

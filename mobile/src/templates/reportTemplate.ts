@@ -604,6 +604,7 @@ ${
         ? inspections.map((i) => {
           const historical = isLegacyInspection(i);
           const reviewDate = historical ? null : formatReviewDate(i);
+          const reviewer = inspectorPresentation(i);
 
           return `
             <tr>
@@ -619,7 +620,7 @@ ${
               </td>
 
               <td>
-                ${escapeHTML(inspectorPresentation(i).summary)}
+                ${escapeHTML(reviewer.summary)}${reviewer.role ? " · " + escapeHTML(reviewer.role) : ""}
 </td>
 
               <td>${reviewDate === null ? inspectionDateCell(i.fecha, historical)

@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, View, ScrollView, Image, Pressable, TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import GradientBackground from "../../../src/components/layout/GradientBackground";
@@ -24,7 +24,7 @@ import {
 import { inspectorPresentation } from "../../../src/utils/inspectionInspector";
 
 import type { User } from "../../../src/types/User";
-import { getCurrentUser } from "../../../src/services/auth.service";
+import { captureSessionCheck, getCurrentUser } from "../../../src/services/auth.service";
 
 import { formatInspectionDate } from "../../../src/utils/dateFormatting";
 import { formatReviewDate } from "../../../src/utils/inspectionReviewDate";
@@ -45,10 +45,12 @@ export default function InspectionDetailScreen() {
   const [observaciones, setObservaciones] = useState("");
   const [motivo, setMotivo] = useState("");
   const [saving, setSaving] = useState(false);
+  const reviewSession = useRef<(() => void) | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      const checkSession = captureSessionCheck();
 
       setLoading(true);
       setError(false);
@@ -89,6 +91,7 @@ export default function InspectionDetailScreen() {
             return;
           }
 
+          checkSession();
           if (
             typeof id !== "string" ||
             !id.trim()
@@ -99,6 +102,7 @@ export default function InspectionDetailScreen() {
           const visibleInspection =
             getVisibleInspectionById(id);
 
+          reviewSession.current = checkSession;
           setSessionUser(currentUser);
           setInspection(visibleInspection);
         } catch (error) {
@@ -123,6 +127,7 @@ export default function InspectionDetailScreen() {
 
       return () => {
         active = false;
+        reviewSession.current = null;
       };
     }, [id])
   );
@@ -189,7 +194,8 @@ export default function InspectionDetailScreen() {
       return;
     }
 
-    if (!inspection || saving) return;
+    const checkSession = reviewSession.current;
+    if (!inspection || saving || !checkSession) return;
 
     const current =
       getVisibleInspectionById(inspection.id);
@@ -241,16 +247,10 @@ export default function InspectionDetailScreen() {
     setSaving(true);
 
     try {
-      const nombreInspector =
-        `${user.nombre} ${user.apellido}`.trim();
-
+      checkSession();
       const updated: Inspection = {
         ...current,
         estado,
-        inspectorId: user.id,
-        inspectorNombre: nombreInspector,
-        inspector: nombreInspector,
-        fechaRevision: new Date().toISOString(),
         observacionesRevision: observaciones.trim(),
         motivoRechazo:
           estado === "Rechazada"
@@ -259,18 +259,8 @@ export default function InspectionDetailScreen() {
       };
 
       await updateInspection(updated);
-
-      const latestUser = getCurrentUser();
-
-      if (
-        !latestUser?.activo ||
-        latestUser.id !== user.id ||
-        latestUser.rol !== user.rol
-      ) {
-        setInspection(undefined);
-        setSessionUser(null);
-        return;
-      }
+      if (reviewSession.current !== checkSession) return;
+      checkSession();
 
       const savedInspection =
         getVisibleInspectionById(updated.id);
@@ -282,6 +272,15 @@ export default function InspectionDetailScreen() {
         `Inspección ${estado.toLowerCase()}.`
       );
     } catch (error) {
+      if (reviewSession.current !== checkSession) return;
+      try {
+        checkSession();
+      } catch {
+        setInspection(undefined);
+        setSessionUser(null);
+        Alert.alert("La sesión cambió", "Vuelve a abrir la inspección para comprobar su estado.");
+        return;
+      }
       console.error(
         "Error al guardar la revisión:",
         error
@@ -316,7 +315,8 @@ export default function InspectionDetailScreen() {
                 </View>
               </View>
               <View style={[styles.badge, { backgroundColor: statusColor }]}><Text style={styles.badgeText}>{inspection.estado}</Text></View>
-              <Field label="Trabajador responsable" value={inspection.trabajadorNombre || "Sin identificar"} />
+              <Field label="Trabajador que realizó el checklist" value={inspection.trabajadorNombre || "Sin identificar"} />
+              {!isHistorical && <Field label="Evaluación automática" value={inspection.resultadoAutomatico || "Sin registrar"} />}
               <Field label="Fecha de realización" value={formatInspectionDate(inspection.fecha)} />
               {reviewDate !== null && <Field label="Fecha de revisión" value={reviewDate} />}
               <Field label={isHistorical ? "Registro histórico" : "Revisión humana"} value={inspectorPresentation(inspection).display} />
@@ -343,7 +343,7 @@ export default function InspectionDetailScreen() {
                 </View>;
               })}
             </View>
-            <Text style={styles.sectionTitle}>Revisión del inspector</Text>
+            <Text style={styles.sectionTitle}>Revisión humana</Text>
             <View style={styles.card}>
               {isHistorical ? (
                 <Text style={styles.notice}>
@@ -352,7 +352,7 @@ export default function InspectionDetailScreen() {
                   ni modificaciones.
                 </Text>
               ) : !pending ? <>
-                <Field label="Resultado" value={inspection.estado} />
+                <Field label="Decisión de revisión" value={inspection.estado} />
                 <Field label="Observaciones de revisión" value={inspection.observacionesRevision || "Sin registrar"} />
                 {inspection.estado === "Rechazada" && <Field label="Motivo del rechazo" value={inspection.motivoRechazo || "Sin registrar"} />}
               </> : !canReview ? <Text style={styles.value}>{inspectorPresentation(inspection).summary}</Text> : <>

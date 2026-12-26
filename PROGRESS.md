@@ -8,6 +8,22 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F13 · Identidad del responsable de la revisión humana desde `d633333`
+
+**F13 técnicamente aprobada.** Validación física agrupada en Android pendiente. M5.7.6.6.7.4 sigue abierta.
+
+**Revisión final.** Se repitió la suite completa. En una comprobación adicional en memoria, fuera del conteo de la suite, se denegaron ambas decisiones al trabajador y al supervisor. Al cambiar de inspector a administrador durante una escritura, se detectó la pérdida de sesión y se rechazó la segunda decisión concurrente. En el mismo proceso se persistió una sola revisión con la identidad original. El descarte de confirmaciones obsoletas se revisó en el código de la pantalla.
+
+**Auditoría.** El servicio ya conservaba el ID, el nombre y el instante de la decisión. El detalle duplicaba la firma y llamaba «inspector» también al administrador. El registro carecía del rol al decidir. Comparar solo ID y rol permitía continuar tras cerrar y reabrir la misma cuenta.
+
+**Cambios.** El servicio obtiene la identidad de la sesión autorizada, comprueba su continuidad antes y después de la lectura y guarda el rol opcional `inspectorRol` junto al nombre, ID e instante. Conserva el campo anterior `inspector` si tenía contenido. El detalle comprueba la sesión desde la carga hasta la respuesta y distingue trabajador, evaluación automática y decisión humana. Tarjetas, detalle, historial y PDF usan la presentación de F11. Solo se muestra el rol documentado con una revisión acreditada. No se completan datos desde la cuenta activa ni se migran registros. Sin cambios de permisos, evaluación, autorización operacional, fechas F08/F12 ni evidencias F05/F09.
+
+**Límites.** AsyncStorage no acredita autenticidad frente a manipulación directa. Una escritura ya iniciada puede terminar tras cambiar de sesión y conserva al responsable original. La pantalla descarta la confirmación si pierde la sesión. La identidad histórica usa los valores guardados, sin consultar un directorio. No se implementó edición de cuentas.
+
+**Automatización.** [13 pruebas de F13](mobile/scripts/tests/inspectionReviewer.integration.test.cjs) y 452 anteriores aprobadas. 465 casos distintos y 735 ejecuciones, incluidos 135 temporales por zona en America/Santiago, UTC y Asia/Tokyo. Se usaron almacenamiento simulado y HTML del PDF. TypeScript y ESLint de los seis archivos móviles sin errores ni advertencias. ESLint general con 10 advertencias previas y sin errores. Diff sin errores.
+
+**Matriz física agrupada · Android pendiente.** Aprobar y rechazar con inspector y administrador. Verificar el bloqueo para trabajador y supervisor, cambio de cuenta y reingreso con la misma cuenta durante la revisión. Reabrir la aplicación y comparar nombre, rol, fecha y hora en listado, detalle, historial y PDF autorizado. Revisar registros anteriores sin rol, históricos, incompletos y pendientes, nombres largos, caracteres especiales, saltos de línea y paginación. Comprobar que trabajador, evaluación automática y decisión humana se distinguen. Sin pruebas físicas en este bloque.
+
 ## F12 · Fecha y hora de revisión humana desde `381a50f`
 
 **F12 técnicamente aprobada.** Validación física agrupada en Android pendiente. M5.7.6.6.7.4 sigue abierta. F13 sin iniciar.

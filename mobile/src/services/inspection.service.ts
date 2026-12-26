@@ -281,7 +281,7 @@ function requireReviewer() {
     );
   }
 
-  return user;
+  return { id: user.id, nombre: user.nombre, apellido: user.apellido, rol: user.rol };
 }
 
 // ==========================================
@@ -466,6 +466,7 @@ function prepareNewInspection(
     inspector: "",
     inspectorId: undefined,
     inspectorNombre: undefined,
+    inspectorRol: undefined,
     inspectorRut: undefined,
 
     fechaRevision: undefined,
@@ -1227,24 +1228,16 @@ export async function persistWorkflowInspection(
 export async function updateInspection(
   inspection: Inspection
 ) {
-  const initialUser = requireReviewer();
+  const user = requireReviewer();
+  const checkSession = captureSessionCheck();
 
   const snapshot =
     cloneInspection(inspection);
 
   return runExclusive(async () => {
+    checkSession();
     await restoreInspections();
-
-    const user = requireReviewer();
-
-    if (
-      user.id !== initialUser.id ||
-      user.rol !== initialUser.rol
-    ) {
-      throw new Error(
-        "La sesión cambió durante la revisión."
-      );
-    }
+    checkSession();
 
     const index = inspections.findIndex(
       (item) => item.id === snapshot.id
@@ -1335,8 +1328,9 @@ export async function updateInspection(
       );
     }
 
-    const reviewerName =
-      `${user.nombre} ${user.apellido}`.trim();
+    const reviewerName = [user.nombre, user.apellido]
+      .filter((part) => typeof part === "string" && part.trim())
+      .map((part) => part.trim()).join(" ");
 
     // Construir la revisión a partir del
     // registro persistido, no del formulario.
@@ -1347,9 +1341,10 @@ export async function updateInspection(
 
       estadoRevision: "Revisada",
 
-      inspector: reviewerName,
+      inspector: previousInspection.inspector || reviewerName,
       inspectorId: user.id,
       inspectorNombre: reviewerName,
+      inspectorRol: user.rol,
 
       fechaRevision:
         new Date().toISOString(),
