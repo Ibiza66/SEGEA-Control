@@ -8,6 +8,27 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F08 · Presentación de fechas en reportes · M5.7.6.6.7.4
+
+**F08.1 auditado y aprobado sobre `a517941`.** La [pantalla de reportes](mobile/app/reports/index.tsx#L203) presenta directamente la fecha ISO de las inspecciones pendientes. La [plantilla PDF](mobile/src/templates/reportTemplate.ts#L19-L49) ya conserva fechas civiles reconocidas y convierte instantes a Santiago. La auditoría identificó diferencias entre esas vistas, duplicación de formatos y riesgos de desplazar días civiles o interpretar registros ambiguos.
+
+**F08.2 implementada y aprobada técnicamente.** La [utilidad de presentación](mobile/src/utils/dateFormatting.ts) reutiliza `isCivilDate` e `isSerializedInstant` de F05 sin modificar sus contratos. `formatCivilDate` presenta días ISO como DD-MM-AAAA. Para DD-MM-AAAA y DD/MM/AAAA se requiere `{ historicalOrder: "DMY" }` solo cuando el origen confirma la convención. `formatInstantDate` y `formatInstantDateTime` presentan instantes ISO con zona explícita u objetos Date en America/Santiago, con fecha sola o fecha y hora de 24 horas hasta el minuto. `formatInspectionDate` distingue ambos contratos sin inventar horas. Se diferencian «Sin registrar», «Fecha inválida» y «Fecha sin confirmar». Sin cambios en datos, pantallas, plantilla ni escape HTML.
+
+**Pruebas automatizadas en Node.** Pasaron los [24 casos nuevos](mobile/scripts/tests/dateFormatting.unit.test.cjs) y los 70 de F05 en cada zona (America/Santiago, UTC y Asia/Tokyo), más las 160 regresiones restantes. Son 254 casos distintos y 442 ejecuciones sin fallos. Se contrastaron fechas válidas con celdas HTML de la plantilla real del PDF. TypeScript y ESLint de los dos archivos nuevos sin incidencias. ESLint general con 0 errores y 12 advertencias. `git diff --check` y comprobación de espacios de los archivos nuevos sin errores.
+
+**Pendientes.** F08 y la etapa siguen abiertos. La utilidad todavía no se utiliza en las pantallas. Quedan F08.3 (integración en Reportes), F08.4 (coherencia con PDF) y F08.5 (validación física en Android y evaluación de cierre). No se realizó validación en dispositivo en F08.2. F09 y F12 siguen pendientes. F05 integral sigue abierto con el componente documental concluido y validado. F06.1 está auditado y F06.2 y F07 esperan confirmación empresarial.
+
+### Validación física agrupada al finalizar M5.7.6.6.7.4
+
+Durante cada bloque se ejecutan las comprobaciones automatizadas y se anotan los escenarios de dispositivo pendientes. Al finalizar la etapa se agruparán las pruebas físicas en Android con Expo Go sobre la versión integrada. Registrar para cada escenario el commit, la fecha, el rol cuando corresponda, el resultado esperado y el observado, y cualquier incidencia. Solo se marcarán como aprobados los casos efectivamente comprobados. Se conserva la validación física anterior del componente documental de F05.
+
+**F08.2 · Android pendiente de ejecución tras la integración en Reportes.** Ninguno de los siguientes escenarios se ha validado físicamente en este bloque.
+
+- [ ] Comprobar en Expo Go que `Intl.DateTimeFormat` presenta los instantes en America/Santiago con horario de invierno y verano, incluso si la zona del dispositivo es distinta.
+- [ ] Verificar el día correcto cerca de medianoche y durante cambios de horario, las 00:00 h y el formato de 24 horas sin segundos.
+- [ ] Contrastar con el dato guardado los días civiles y registros históricos sin hora. Verificar los mensajes para datos ausentes, inválidos y ambiguos.
+- [ ] Revisar la legibilidad en los reportes autorizados por rol y comparar las fechas equivalentes de pantalla y PDF abierto en Android.
+
 ## F05 abierto · Decisión funcional confirmada
 
 Antes de iniciar actividades, el trabajador debe completar el checklist. La aplicación deberá evaluar automáticamente los requisitos operacionales, impedir la autorización ante una falla crítica y permitir continuar cuando se cumplan todos los requisitos sin esperar la revisión del inspector.
