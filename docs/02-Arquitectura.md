@@ -59,6 +59,12 @@ El layout intenta recuperar una operación pendiente con administrador activo. L
 
 [report.service.ts](../mobile/src/services/report.service.ts) prepara los datos permitidos y verifica la sesión. [reportTemplate.ts](../mobile/src/templates/reportTemplate.ts) escapa contenido al producir HTML. [pdf.service.ts](../mobile/src/services/pdf.service.ts) comprueba disponibilidad de compartición, genera el PDF temporal y procura eliminarlo tras la operación. Los [documentos de mantención](../mobile/src/services/maintenanceDocument.service.ts) se gestionan por separado como archivos locales.
 
+### Identidad contextual en Reportes · F09.3
+
+`loadReportSnapshot()` obtiene copias de las inspecciones visibles. El diccionario congelado `vehicleIdentities`, sin prototipo e indexado por ID de inspección, contiene [ReportVehicleIdentity](../mobile/src/types/ReportVehicleIdentity.ts). La función privada `projectIdentities()` no ofrece búsquedas públicas por ID. Excluye las migradas de la búsqueda y evita lecturas contextuales sin referencias actuales válidas. El administrador reutiliza su inventario autorizado. Para otros roles se lee una vez la colección local `vehicles` sin poblar el inventario global. Solo las coincidencias textuales exactas y únicas aportan campos descriptivos permitidos. Las proyecciones se congelan también en sus niveles internos.
+
+Se comprueban usuario, rol y continuidad de sesión tras las esperas y antes de entregar el reporte. Un error de lectura o un ID de inspección duplicado invalida la carga. No hay caché de identidades ni escritura de estas proyecciones. Las colecciones se leen por separado, sin una transacción conjunta. AsyncStorage permite leer la colección completa dentro del proceso. El filtrado de la aplicación no proporciona las garantías de un backend autenticado ni certifica la procedencia de registros locales alterados.
+
 ## Backend
 
 [server.ts](../backend/src/server.ts) espera la conexión a MongoDB antes de iniciar la escucha. [app.ts](../backend/src/app.ts) configura CORS, JSON, rutas y middleware de errores. Los módulos montados son autenticación, vehículos, inspecciones e ítems de checklist. Los controladores delegan operaciones a servicios y estos utilizan modelos Mongoose.

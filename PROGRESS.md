@@ -15,8 +15,8 @@
 | Subetapa aprobada | Estado y dependencia |
 | --- | --- |
 | F09.2 · Contrato y presentación | Técnicamente aprobada. Validación física agrupada pendiente tras la integración. |
-| F09.3 · Proyección y aislamiento | Pendiente de autorización expresa de campos por rol y canal, tratamiento de registros anteriores y consultas permitidas. El inventario general sigue reservado al administrador. |
-| F09.4 · Captura inmutable | Pendiente de autorización expresa de persistencia. Preservar originales, reintentos y recuperación sin completar retrospectivamente inspecciones. |
+| F09.3 · Proyección y aislamiento | Técnicamente aprobada. Validación física agrupada pendiente tras integrar. |
+| F09.4 · Captura inmutable | Persistencia autorizada, implementación pendiente. Preservar originales, reintentos y recuperación sin completar retrospectivamente inspecciones. |
 | F09.5 · Reportes | Pendiente de proyección autorizada y procedencia verificable. |
 | F09.6 · PDF | Pendiente de integración del mismo criterio con escape HTML en la plantilla. |
 | F09.7 · Regresión y Android | Pendiente de integración y validación física agrupada al finalizar M5.7.6.6.7.4. |
@@ -30,6 +30,18 @@ Los estados `unidentified`, `unavailable`, `historical_incomplete`, `inconsisten
 **Matriz física pendiente en Android.** Tras integrar, comparar pantalla y PDF por los cuatro roles, alternar trabajadores y sesiones, comprobar ausencia de vehículos ajenos, etiquetas completas, parciales y largas, ceros iniciales, referencias ausentes o inconsistentes e históricos sin evidencia. Distinguir ficha actual de instantánea después de editar el vehículo y reabrir la aplicación. Revisar legibilidad, fechas F08 y paginación. Ningún escenario físico de F09 se ejecutó en este bloque.
 
 F09 y M5.7.6.6.7.4 siguen abiertos. F08.5 queda pendiente de validación agrupada. F05 documental está concluido y validado. F05 integral, F06.2 y F07 continúan pendientes de confirmación empresarial.
+
+### F09.3 · Proyección autorizada desde `ec5362e`
+
+**Decisiones aprobadas.** La [matriz de requisitos](docs/01-Requisitos.md) permite consultar y exportar patente, marca y modelo en inspecciones autorizadas. El trabajador ve las actuales propias, el supervisor todas las actuales y el inspector y administrador también las migradas. Solo el administrador recibe inventario general. Se autoriza conservar una instantánea inmutable en cada inspección nueva desde F09.4, sin añadir bloqueos por información descriptiva incompleta. Se admite la ficha actual de registros anteriores con asociación única verificable y procedencia explícita. Las migradas sin evidencia no se reconstruyen.
+
+**Implementación y límites.** [report.service.ts](mobile/src/services/report.service.ts) añade `vehicleIdentities[inspection.id]` con el contrato de F09.2. Las filas resueltas usan `current_vehicle`. Las referencias ausentes, sin coincidencia, históricas sin evidencia e inconsistentes producen los estados de respaldo correspondientes. Las inspecciones restringidas quedan fuera, sin revelar referencias. El servicio comprueba continuidad incluso al volver a entrar con la misma cuenta. La [arquitectura](docs/02-Arquitectura.md) documenta la lectura privada de la colección local completa, sin exponerla a roles restringidos ni ofrecer garantías equivalentes a un backend autenticado.
+
+**Regresión automatizada.** [R10](mobile/scripts/tests/reportPermissions.integration.test.cjs) antes prohibía cualquier lectura de la clave compartida. Ahora exige rechazar el fallo de lectura contextual y conserva las comprobaciones de inventario y HTML. Los [23 casos nuevos](mobile/scripts/tests/reportVehicleProjection.integration.test.cjs) incluyen centinelas, prohibición de getters generales, segundo trabajador simulado, sesiones solapadas, duplicados, fallos, históricos y proyecciones inmutables. Pasaron los 307 casos anteriores y los 23 nuevos. Total de 330 casos distintos y 570 ejecuciones en la ronda completa, con 120 temporales por zona en America/Santiago, UTC y Asia/Tokyo. TypeScript y `git diff --check` sin errores. ESLint sin errores, con una advertencia previa sobre `getReportTitle` en la suite de permisos entre las 12 generales.
+
+**Revisión final aprobada.** Tres pruebas adicionales verificaron que `__proto__`, `proto`, `constructor`, `prototype`, `toString` y `hasOwnProperty` funcionan como claves propias del diccionario sin prototipo, quedan ausentes si son ajenas y se rechazan al duplicarse. La ronda final aprobó 26 casos de F09.3 y 307 anteriores, con 333 casos distintos y 573 ejecuciones satisfactorias al repetir los 120 temporales en las tres zonas. TypeScript y `git diff --check` sin errores. ESLint general con 0 errores y 12 advertencias preexistentes.
+
+**Límites y pendientes.** AsyncStorage no proporciona seguridad equivalente a un backend autenticado ni transacciones conjuntas entre colecciones. Cuando se necesita la lectura vehicular, un fallo de almacenamiento impide completar el reporte. F09.4 está autorizada y pendiente de implementación. Deberá conservar la captura original durante reintentos y recuperación. F09.5 integrará la proyección en pantalla. F09.6 deberá corregir el PDF general, que aún puede mostrar la ficha actual en inspecciones migradas sin evidencia histórica. En Android quedan pendientes los escenarios agrupados anteriores, incluido alternar sesiones durante una carga y contrastar vehículos compartidos y exclusivos por rol. No se realizaron pruebas físicas. F09 y M5.7.6.6.7.4 siguen abiertos.
 
 ## F08 · Presentación de fechas en reportes · M5.7.6.6.7.4
 

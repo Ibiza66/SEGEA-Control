@@ -1,5 +1,9 @@
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isLegacyInspection } from "../utils/inspectionPermissions";
+import type { ReportVehicleIdentity } from "../types/ReportVehicleIdentity";
 import {
+  captureSessionCheck,
   getCurrentUser,
 } from "./auth.service";
 
@@ -51,6 +55,7 @@ export interface ReportSnapshot {
   vehicles: Vehicle[];
   tasks: Task[];
   inspections: Inspection[];
+  readonly vehicleIdentities: Readonly<Partial<Record<string, ReportVehicleIdentity>>>;
   members: Member[];
 }
 
@@ -100,33 +105,118 @@ function cloneReportData<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+function validReference(id: unknown): id is string {
+  return typeof id === "string" && id.length > 0 && id.trim() === id;
+}
+
+type Descriptor = Pick<Vehicle, "patente" | "marca" | "modelo">;
+
+function resolveIdentity(
+  inspection: Inspection,
+  matches: Map<string, Descriptor | null>
+): ReportVehicleIdentity {
+  const { vehicleId } = inspection;
+  if (!validReference(vehicleId)) return { status: "unidentified" };
+  if (isLegacyInspection(inspection)) return { status: "historical_incomplete", vehicleId };
+
+  const match = matches.get(vehicleId);
+  if (match === undefined) return { status: "unavailable", vehicleId };
+  const inconsistent = { status: "inconsistent", vehicleId } as const;
+  if (!match) return inconsistent;
+  const { patente, marca, modelo } = match;
+  if ([patente, marca, modelo].some(field => field != null && typeof field !== "string")) {
+    return inconsistent;
+  }
+  const plate = patente?.trim();
+  const brand = marca?.trim();
+  const model = modelo?.trim();
+  const fields = plate
+    ? { patente: plate, ...(brand && { marca: brand }), ...(model && { modelo: model }) }
+    : brand ? { marca: brand, ...(model && { modelo: model }) }
+    : model ? { modelo: model } : null;
+  if (!fields) return inconsistent;
+  return {
+    status: "resolved",
+    vehicleId,
+    identity: Object.freeze({ source: "current_vehicle" as const, vehicleId, ...fields }),
+  };
+}
+
+// Privado de este servicio. Solo recibe copias de getVisibleInspections().
+// AsyncStorage no filtra filas. Nunca inicializar ni poblar el inventario global aquí.
+async function projectIdentities(
+  inspections: readonly Inspection[],
+  inventory: readonly Vehicle[] | undefined,
+  verify: () => void
+): Promise<ReportSnapshot["vehicleIdentities"]> {
+  const allowed = new Set(inspections.filter(i => !isLegacyInspection(i))
+    .map(i => i.vehicleId).filter(validReference));
+  const matches = new Map<string, Descriptor | null>();
+  if (allowed.size) {
+    let rows: unknown = inventory;
+    if (!inventory) {
+      const raw = await AsyncStorage.getItem("vehicles");
+      verify();
+      try {
+        rows = raw === null ? [] : JSON.parse(raw);
+      } catch {
+        // El diagnóstico del analizador puede contener parte del inventario.
+        throw new Error("El almacenamiento de vehículos no es válido.");
+      }
+    }
+    if (!Array.isArray(rows)) throw new Error("El almacenamiento de vehículos no es válido.");
+    for (const row of rows) {
+      if (!validReference(row?.id) || !allowed.has(row.id)) continue;
+      // null marca una asociación no única, incluso ante tres o más coincidencias.
+      matches.set(row.id, matches.has(row.id) ? null : {
+        patente: row.patente, marca: row.marca, modelo: row.modelo,
+      });
+    }
+  }
+
+  const projection: Record<string, ReportVehicleIdentity> = Object.create(null);
+  for (const inspection of inspections) {
+    if (!validReference(inspection.id) || inspection.id in projection) {
+      throw new Error("Referencia de inspección inválida o duplicada en el reporte.");
+    }
+    projection[inspection.id] = Object.freeze(resolveIdentity(inspection, matches));
+  }
+  return Object.freeze(projection);
+}
+
 export async function loadReportSnapshot(): Promise<ReportSnapshot> {
   const initialUser = requireReportSession();
+  const checkContinuity = captureSessionCheck();
+  function verify() {
+    const user = verifyReportSession(initialUser);
+    checkContinuity();
+    return user;
+  }
 
   await loadInspections();
 
-  verifyReportSession(initialUser);
+  verify();
 
   if (canIncludeVehicleInventory(initialUser)) {
     await loadVehicles();
 
-    verifyReportSession(initialUser);
+    verify();
   }
 
   if (canIncludeTasks(initialUser)) {
     await loadTasks();
 
-    verifyReportSession(initialUser);
+    verify();
   }
 
   if (canIncludeMembers(initialUser)) {
     await loadMembers();
 
-    verifyReportSession(initialUser);
+    verify();
   }
 
   const currentUser =
-    verifyReportSession(initialUser);
+    verify();
 
   const scope = getReportScope(currentUser);
 
@@ -154,7 +244,10 @@ export async function loadReportSnapshot(): Promise<ReportSnapshot> {
       ? getMembers()
       : [];
 
-  verifyReportSession(initialUser);
+  const vehicleIdentities = await projectIdentities(
+    inspections, canIncludeVehicleInventory(currentUser) ? vehicles : undefined, verify
+  );
+  verify();
 
   return {
     user: currentUser,
@@ -165,6 +258,7 @@ export async function loadReportSnapshot(): Promise<ReportSnapshot> {
     vehicles: cloneReportData(vehicles),
     tasks: cloneReportData(tasks),
     inspections: cloneReportData(inspections),
+    vehicleIdentities,
     members: cloneReportData(members),
   };
 }

@@ -604,10 +604,9 @@ test(
       );
 
       if (!isAdmin) {
-        failNextRead(
-          "vehicles",
-          "Lectura de vehículos no autorizada."
-        );
+        // F09.3 permite una lectura contextual, nunca entregar el inventario.
+        failNextRead("vehicles", "Fallo de lectura contextual");
+        await assert.rejects(loadReportSnapshot, /Fallo de lectura contextual/);
       }
 
       const snapshot =
@@ -617,6 +616,7 @@ test(
         snapshot.vehicles.length,
         isAdmin ? 1 : 0
       );
+      if (!isAdmin) assertNoGeneralData(snapshot);
 
       assert.equal(
         createHTML(snapshot).includes(

@@ -50,6 +50,21 @@ La sesión debe estar activa. El inspector aparece en el código aunque no figur
 
 La generación interna de tareas preventivas durante el check-in no otorga permisos de administración al trabajador. Solo el reporte general admite inventario de vehículos, tareas y miembros. Para equipos y miembros, los accesos del inicio varían por rol, pero no se acreditó una restricción equivalente en todas las pantallas y servicios.
 
+## Identificación vehicular contextual aprobada en F09
+
+Los cuatro roles pueden consultar y exportar patente, marca y modelo exclusivamente para inspecciones que ya pueden consultar. El inventario general de Reportes continúa reservado al administrador.
+
+| Rol | Inspecciones actuales | Históricas migradas | Inventario general |
+| --- | --- | --- | --- |
+| Trabajador | Propias | Sin acceso | Sin acceso |
+| Inspector | Todas | Autorizadas | Sin acceso |
+| Supervisor | Todas | Sin acceso | Sin acceso |
+| Administrador | Todas | Autorizadas | Autorizado |
+
+En inspecciones anteriores sin instantánea se permite utilizar una asociación actual verificable y única, indicando «Ficha actual». Las migradas sin evidencia verificable conservan la indicación de información histórica incompleta. No se reconstruirá su identidad desde el inventario actual.
+
+Se aprobó guardar una instantánea inmutable de patente, marca y modelo en cada nueva inspección. La falta de datos descriptivos no añadirá un bloqueo al registro y se conservarán las reglas operacionales existentes. Esta persistencia corresponde a F09.4. F09.3 solo implementa la proyección en el servicio. La presentación en pantalla y PDF sigue pendiente de F09.5 y F09.6.
+
 ## Reglas de seguridad y trazabilidad observadas
 
 - Registrar el trabajador desde la sesión y conservar la identidad del revisor por separado. El kilometraje debe ser entero, no negativo y no inferior al anterior.
