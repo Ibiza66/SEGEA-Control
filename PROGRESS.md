@@ -22,19 +22,30 @@
 
 **Verificación automatizada de F08.3.** Pasaron los [9 casos de presentación](mobile/scripts/tests/reportPresentation.unit.test.cjs), los 24 de F08.2 y los 70 de F05 en cada zona (America/Santiago, UTC y Asia/Tokyo), más 160 regresiones. Son 263 casos distintos y 469 ejecuciones sin fallos. TypeScript y `git diff --check` sin errores. ESLint sin incidencias en archivos nuevos. El análisis general mantuvo 0 errores y 12 advertencias, incluida la de `reloadKey` en Reportes, comprobada también en el commit base. Las pruebas en Node cubren el texto preparado, sin renderizar la pantalla en Android.
 
-**Pendientes.** F08 y la etapa siguen abiertos. Quedan F08.4 (coherencia con PDF) y F08.5 (validación física agrupada en Android y evaluación de cierre). F09 y F12 siguen pendientes. F05 integral sigue abierto con el componente documental concluido y validado. F06.1 está auditado y F06.2 y F07 esperan confirmación empresarial.
+**F08.4 · Coherencia con PDF sobre `63bae09`, aprobada técnicamente.** Se reprodujeron en Node casos en que el PDF anterior convertía una fecha nula en 1969, atribuía una hora a una cadena con barras o dejaba visible un instante con desplazamiento abreviado. La [plantilla PDF](mobile/src/templates/reportTemplate.ts) reutiliza la utilidad de F08.2 para la realización de inspecciones y la generación del documento en America/Santiago. «Actualizado» indica cuándo se cargó la instantánea de pantalla y «Generado el» cuándo se construyó el HTML de la exportación. Pueden diferir aunque ambos formatos sean correctos. Los plazos de tareas conservan su lógica anterior.
+
+**Compatibilidad.** Se mantienen R21 y R22 sin forzar DMY. El PDF conserva literalmente las fechas locales con guiones y, en registros históricos, también las de barras, sin añadir hora. En inspecciones actuales, las cadenas con barras sin procedencia y las horas sin zona muestran «Fecha sin confirmar». El PDF usa «No registrada» para ausencias y conserva el texto inválido escapado una vez. La pantalla usa «Sin registrar» y «Fecha inválida» y no presupone el orden de las fechas locales. Unificar esas diferencias requeriría revisar el contrato aprobado. No se tocaron permisos, sesiones, archivos temporales, diseño, datos ni controles de exportación simultánea.
+
+**Verificación automatizada de F08.4.** Los [17 casos nuevos](mobile/scripts/tests/reportPdfDates.unit.test.cjs) contrastan los textos de Reportes y el HTML real de la plantilla, incluidos los cuatro alcances, fechas históricas y generación en instantes diferentes. Pasaron 120 casos en cada zona (America/Santiago, UTC y Asia/Tokyo) y 160 regresiones adicionales, incluidos los 28 casos de reportes y los 21 de exportación. Total de 280 casos distintos y 520 ejecuciones sin fallos. TypeScript, ESLint de los archivos intervenidos y `git diff --check` sin errores. ESLint general mantuvo 12 advertencias. No se abrió un PDF físico ni se ejecutaron pruebas en Android.
+
+**Mejora futura sin implementar.** Evaluar una etiqueta explícita «Fecha inválida» en el PDF que conserve el valor original como referencia con un único escape HTML. Requiere aprobación del cambio de contrato y revisión de R22. Se conserva el comportamiento histórico aprobado.
+
+**Estado tras la revisión final.** F08.1 a F08.4 están técnicamente completadas. F08.5 queda pendiente de validación física agrupada en Android. F08 integral y M5.7.6.6.7.4 siguen abiertos. F09 y F12 siguen pendientes. El componente documental de F05 está concluido y validado. F06.1 está auditado. F05 integral, F06.2 y F07 esperan confirmación empresarial.
 
 ### Validación física agrupada al finalizar M5.7.6.6.7.4
 
 Durante cada bloque se ejecutan las comprobaciones automatizadas y se anotan los escenarios de dispositivo pendientes. Al finalizar la etapa se agruparán las pruebas físicas en Android con Expo Go sobre la versión integrada. Registrar para cada escenario el commit, la fecha, el rol cuando corresponda, el resultado esperado y el observado, y cualquier incidencia. Solo se marcarán como aprobados los casos efectivamente comprobados. Se conserva la validación física anterior del componente documental de F05.
 
-**F08.2 y F08.3 · Android pendiente de ejecución.** Ninguno de los siguientes escenarios se ha validado físicamente en estos bloques.
+**F08.2 a F08.4 · Android pendiente de ejecución.** Ninguno de los siguientes escenarios se ha validado físicamente en estos bloques.
 
 - [ ] Verificar que «Inspecciones pendientes» muestre la realización sin cadenas ISO y que «Actualizado» corresponda a la generación del reporte. Contrastar con los registros originales y comprobar que se mantienen los identificadores y contadores por rol.
 - [ ] Comprobar en Expo Go que `Intl.DateTimeFormat` presenta los instantes en America/Santiago con horario de invierno y verano, incluso si la zona del dispositivo es distinta.
 - [ ] Verificar el día correcto cerca de medianoche y durante cambios de horario, las 00:00 h y el formato de 24 horas sin segundos.
 - [ ] Contrastar con el dato guardado los días civiles y registros históricos sin hora. Verificar los mensajes para datos ausentes, inválidos y ambiguos.
 - [ ] Revisar la legibilidad en los reportes autorizados por rol y comparar las fechas equivalentes de pantalla y PDF abierto en Android.
+- [ ] Exportar en un minuto posterior a la carga de Reportes. Verificar ambas horas de generación y la misma fecha de realización para una inspección común. Revisar registros históricos sin hora, textos de respaldo, cortes de línea y paginación.
+- [ ] Comprobar encabezado y pie del mismo PDF, instantes UTC y con desplazamientos positivos y negativos, cambio de año y día bisiesto. Distinguir realización y revisión humana.
+- [ ] Verificar con datos de prueba los literales históricos con guiones y barras, horas sin zona, ausencias sin fechas ficticias de época y texto inválido con caracteres especiales visible una sola vez. Confirmar que los plazos de tareas conservan la fecha sin hora.
 
 ## F05 abierto · Decisión funcional confirmada
 

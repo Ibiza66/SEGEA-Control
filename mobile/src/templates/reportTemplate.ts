@@ -5,6 +5,7 @@ import type { Member } from "../types/Member";
 
 import type { ReportScope } from "../utils/reportPermissions";
 import { isLegacyInspection } from "../utils/inspectionPermissions";
+import { formatInspectionDate, formatInstantDateTime } from "../utils/dateFormatting";
 
 function escapeHTML(value: unknown): string {
   return String(value ?? "")
@@ -15,8 +16,8 @@ function escapeHTML(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
-// Preserve date-only values; convert timestamps to continental Chile time.
-function formatDate(value: string | Date, includeTime = false): string {
+// Conservar los plazos de tareas hasta aclarar el calendario de origen.
+function formatTaskDeadline(value: string | Date): string {
   if (typeof value === "string") {
     const local = /^(\d{2})-(\d{2})-(\d{4})$/.exec(value);
     if (local) return escapeHTML(value);
@@ -37,15 +38,24 @@ function formatDate(value: string | Date, includeTime = false): string {
   }).formatToParts(date);
   const part = (type: string) => day.find((p) => p.type === type)?.value ?? "";
   const label = `${part("day")}-${part("month")}-${part("year")}`;
-  if (!includeTime) return escapeHTML(label);
+  return escapeHTML(label);
+}
 
-  const time = new Intl.DateTimeFormat("es-CL", {
-    timeZone: "America/Santiago",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(date);
-  return escapeHTML(`${label} · ${time} h`);
+function inspectionDateCell(value: Inspection["fecha"], historical: boolean): string {
+  if (value == null || (typeof value === "string" && !value.trim())) {
+    return "No registrada";
+  }
+  // R21 conserva el literal con guiones. En el historial, conservar también
+  // los días con barras sin delegar su interpretación al motor JavaScript.
+  if (typeof value === "string" && (
+    /^\d{2}-\d{2}-\d{4}$/.test(value) ||
+    (historical && /^\d{2}\/\d{2}\/\d{4}$/.test(value))
+  )) {
+    return escapeHTML(value);
+  }
+  const label = formatInspectionDate(value);
+  // R22 conserva el texto inválido como evidencia, escapado una sola vez.
+  return escapeHTML(label === "Fecha inválida" && typeof value === "string" ? value : label);
 }
 
 function getInspectorLabel(i: Inspection): string {
@@ -227,9 +237,7 @@ export function buildReportHTML(
     return escapeHTML(inspection.vehicleId);
   }
 
-  const generatedAt = escapeHTML(
-    new Date().toLocaleString("es-CL")
-  );
+  const generatedAt = escapeHTML(formatInstantDateTime(new Date()));
 
   return `
 <!DOCTYPE html>
@@ -579,7 +587,7 @@ ${
           <tr>
             <td>${escapeHTML(t.titulo)}</td>
             <td>${escapeHTML(t.asignadoA)}</td>
-            <td>${formatDate(t.fechaLimite)}</td>
+            <td>${formatTaskDeadline(t.fechaLimite)}</td>
             <td>${getPriorityLabel(t.prioridad)}</td>
             <td>${getStatusHTML(t.estado)}</td>
           </tr>
@@ -643,7 +651,7 @@ ${
   ${escapeHTML(getInspectorLabel(i))}
 </td>
 
-              <td>${formatDate(i.fecha, true)}</td>
+              <td>${inspectionDateCell(i.fecha, historical)}</td>
 
               <td>${getStatusHTML(i.estado)}</td>
 
