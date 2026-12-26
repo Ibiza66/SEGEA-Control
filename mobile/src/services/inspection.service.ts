@@ -31,7 +31,8 @@ import {
 } from "./inspectionWorkflowValidation.service";
 import {
   readPendingInspectionWorkflow,
-  writePendingInspectionWorkflow,
+  validatePendingWorkflow,
+  WORKFLOW_STORAGE_KEY,
 } from "./inspectionWorkflowStorage.service";
 
 const STORAGE_KEY = "inspections";
@@ -140,6 +141,7 @@ function getOriginalInspectionData(
 
     fecha: inspection.fecha,
     evidenciaRevisionTecnica: inspection.evidenciaRevisionTecnica,
+    identidadVehicular: inspection.identidadVehicular,
 
     kilometrajeActual:
       inspection.kilometrajeActual,
@@ -950,10 +952,10 @@ export function verifyInspectionAuthor(input: Inspection) {
   return user;
 }
 
-async function captureSubmission(input: Inspection, verify: () => void) {
+async function captureSubmission(input: Inspection, channel: Channel, verify: () => void) {
   const pending = await readPendingInspectionWorkflow();
   verify();
-  if (pending?.inspection.id === input.id) {
+  if (pending && (channel === "workflow" || pending.inspection.id === input.id)) {
     throw new Error("Existe una inspección pendiente con este identificador.");
   }
   // No mantener la cola de inspecciones mientras se espera a la de vehículos.
@@ -965,12 +967,15 @@ async function captureSubmission(input: Inspection, verify: () => void) {
   const evidence = await captureStoredInspectionEvidence(
     input.vehicleId, input.kilometrajeActual, verify
   );
-  return { ...input, evidenciaRevisionTecnica: evidence };
+  verify();
+  return { ...input, ...evidence };
 }
 
 async function reserve(inspection: Inspection, channel: Channel, verify: () => void) {
   verify();
-  const input = cloneInspection({ ...inspection, evidenciaRevisionTecnica: undefined });
+  const input = cloneInspection({
+    ...inspection, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined,
+  });
   verifyInspectionAuthor(input);
   validateInspectionWorkflowInput(input);
   let entry = preparations.get(input.id);
@@ -982,7 +987,7 @@ async function reserve(inspection: Inspection, channel: Channel, verify: () => v
     if (preparations.size >= MAX_PREPARATIONS) {
       throw new Error("Hay demasiadas inspecciones sin confirmar. Reintenta los envíos pendientes.");
     }
-    entry = { channel, input, ready: captureSubmission(input, verify) };
+    entry = { channel, input, ready: captureSubmission(input, channel, verify) };
     preparations.set(input.id, entry);
   }
   let snapshot: Inspection;
@@ -1052,7 +1057,15 @@ export async function persistInitialWorkflow(inspection: Inspection) {
     iniciadoPorId: author.id,
     iniciadoPorNombre: `${author.nombre} ${author.apellido}`.trim(),
   };
-  await writePendingInspectionWorkflow(workflow, verify);
+  validatePendingWorkflow(workflow);
+  await runExclusive(async () => {
+    const pending = await readPendingInspectionWorkflow();
+    verify();
+    if (pending || getInspectionById(snapshot.id)) {
+      throw new Error("Ya existe una operación pendiente o una inspección con este identificador.");
+    }
+    await AsyncStorage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(workflow));
+  });
   release(entry);
   verify();
   return workflow;
@@ -1065,6 +1078,7 @@ export async function persistInitialWorkflow(inspection: Inspection) {
 export async function persistWorkflowInspection(
   inspection: Inspection
 ): Promise<InspectionPersistenceResult> {
+  const checkSession = captureSessionCheck();
   const snapshot =
     cloneInspection(inspection);
 
@@ -1084,6 +1098,7 @@ export async function persistWorkflowInspection(
     // ========================================
 
     function verifyPersistenceSession() {
+      checkSession();
       const user = getCurrentUser();
 
       if (

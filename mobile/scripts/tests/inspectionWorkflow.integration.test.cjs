@@ -72,9 +72,6 @@ const taskService = require(
   "../../src/services/task.service.ts"
 );
 
-const workflowStorage = require(
-  "../../src/services/inspectionWorkflowStorage.service.ts"
-);
 
 // ==========================================
 // CONTADORES
@@ -2013,10 +2010,8 @@ async function prepareForeignWorkflow() {
       foreignInspection
     );
 
-  await workflowStorage
-    .writePendingInspectionWorkflow(
-      pending
-    );
+  // El marcador ajeno ya existía antes de la sesión simulada.
+  await mockAsyncStorage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(pending));
 
   return {
     inspection: foreignInspection,

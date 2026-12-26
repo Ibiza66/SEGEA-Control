@@ -5,7 +5,10 @@ import type {
   InspectionWorkflowStage,
 } from "../types/InspectionWorkflow";
 
-const STORAGE_KEY = "pending_inspection_workflow_v1";
+import { validStoredIdentity } from "../utils/inspectionVehicleIdentity";
+import { captureSessionCheck, getCurrentUser } from "./auth.service";
+
+export const WORKFLOW_STORAGE_KEY = "pending_inspection_workflow_v1";
 
 const VALID_STAGES: readonly InspectionWorkflowStage[] = [
   "pendiente",
@@ -31,7 +34,7 @@ function isNonEmptyString(
   );
 }
 
-function validatePendingWorkflow(
+export function validatePendingWorkflow(
   value: unknown
 ): asserts value is PendingInspectionWorkflow {
   if (!value || typeof value !== "object") {
@@ -59,6 +62,12 @@ function validatePendingWorkflow(
     throw new Error(
       "La inspección pendiente no tiene un formato válido."
     );
+  }
+
+  if (workflow.inspection.identidadVehicular !== undefined &&
+      (!validStoredIdentity(workflow.inspection) ||
+       workflow.inspection.identidadVehicular.capturedAt !== workflow.fechaInicio)) {
+    throw new Error("La identidad vehicular del marcador es incompatible.");
   }
 
   if (
@@ -131,7 +140,7 @@ if (
 
 export async function readPendingInspectionWorkflow():
   Promise<PendingInspectionWorkflow | null> {
-  const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  const raw = await AsyncStorage.getItem(WORKFLOW_STORAGE_KEY);
 
   if (raw === null) {
     return null;
@@ -297,10 +306,48 @@ function validateWorkflowTransition(
     );
   }
 }
+// Serializa la comparación y la escritura de avances, diagnósticos y retiros.
+let mutations = Promise.resolve();
+function serialize<T>(operation: () => Promise<T>): Promise<T> {
+  const result = mutations.then(operation);
+  mutations = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+function requireOwner(workflow: PendingInspectionWorkflow) {
+  const user = getCurrentUser();
+  if (!user?.activo || (user.rol !== "administrador" &&
+      !(user.rol === "trabajador" && user.id === workflow.iniciadoPorId &&
+        user.id === workflow.inspection.trabajadorId))) {
+    throw new Error("No tienes permisos para modificar esta operación.");
+  }
+}
+
+// Una única anotación, ligada al contenido exacto que se acaba de confirmar.
+// No acepta datos del consumidor ni propaga errores de una sesión posterior.
+function diagnosticFor(confirmed: string) {
+  let used = false;
+  return async () => {
+    if (used) return;
+    used = true;
+    await serialize(async () => {
+      const raw = await AsyncStorage.getItem(WORKFLOW_STORAGE_KEY);
+      if (raw !== confirmed) return;
+      await AsyncStorage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify({
+        ...JSON.parse(confirmed),
+        ultimoError: "Ejecución interrumpida. Se conserva la última etapa confirmada.",
+      }));
+    });
+  };
+}
+
 export async function writePendingInspectionWorkflow(
   workflow: PendingInspectionWorkflow,
-  verifySession?: () => void
-): Promise<void> {
+  verifySession?: () => void,
+  expected?: PendingInspectionWorkflow
+) {
+  const check = captureSessionCheck();
+  const baseline = JSON.stringify(expected);
 
   // Crear una copia independiente antes
   // de realizar operaciones asíncronas.
@@ -308,57 +355,40 @@ export async function writePendingInspectionWorkflow(
   const snapshot: PendingInspectionWorkflow =
     JSON.parse(JSON.stringify(workflow));
 
-  validatePendingWorkflow(snapshot);
-
-  const previous =
-    await readPendingInspectionWorkflow();
-
-  if (previous) {
-
-    // Validar cualquier modificación
-    // de una operación existente.
-
-    validateWorkflowTransition(
-      previous,
-      snapshot
-    );
-
-  } else {
-
-    // Una operación nueva debe comenzar
-    // desde su estado inicial.
-
-    if (
-      snapshot.etapa !== "pendiente" ||
-      snapshot.intentos !== 0
-    ) {
-      throw new Error(
-        "Una nueva operación debe comenzar pendiente y sin intentos de ejecución."
-      );
+  return serialize(async () => {
+    check();
+    const previous = await readPendingInspectionWorkflow();
+    check();
+    if (!previous) throw new Error("No existe una operación pendiente para actualizar.");
+    requireOwner(previous);
+    validatePendingWorkflow(snapshot);
+    validateWorkflowTransition(previous, snapshot);
+    if (snapshot.ultimoError !== undefined || baseline !== JSON.stringify(previous)) {
+      throw new Error("El avance no corresponde al marcador confirmado.");
     }
-
-    if (
-      snapshot.resultadoKilometraje !== undefined ||
-      snapshot.tareaPreventivaId !== undefined ||
-      snapshot.resumenCorrectivo !== undefined ||
-      snapshot.ultimoError !== undefined
-    ) {
-      throw new Error(
-        "Una nueva operación no puede contener resultados de ejecución."
-      );
-    }
-  }
-
-  verifySession?.();
-  await AsyncStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(snapshot)
-  );
+    verifySession?.();
+    check();
+    const confirmed = JSON.stringify(snapshot);
+    await AsyncStorage.setItem(WORKFLOW_STORAGE_KEY, confirmed);
+    return diagnosticFor(confirmed);
+  });
 }
 
 export async function removePendingInspectionWorkflow(
-  inspectionId: string
+  inspectionId: string,
+  verifySession?: () => void
 ): Promise<void> {
+  const check = captureSessionCheck();
+  return serialize(async () => {
+    check();
+    await removeConfirmed(inspectionId, () => {
+      verifySession?.();
+      check();
+    });
+  });
+}
+
+async function removeConfirmed(inspectionId: string, verifySession: () => void) {
   if (!isNonEmptyString(inspectionId)) {
     throw new Error(
       "El identificador de la inspección no es válido."
@@ -372,6 +402,8 @@ export async function removePendingInspectionWorkflow(
     return;
   }
 
+  verifySession();
+  requireOwner(pending);
   if (pending.inspection.id !== inspectionId) {
     throw new Error(
       "La operación pendiente corresponde a otra inspección."
@@ -386,5 +418,6 @@ export async function removePendingInspectionWorkflow(
     );
   }
 
-  await AsyncStorage.removeItem(STORAGE_KEY);
+  verifySession();
+  await AsyncStorage.removeItem(WORKFLOW_STORAGE_KEY);
 }

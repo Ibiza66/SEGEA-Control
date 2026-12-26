@@ -32,6 +32,23 @@ Los [tipos móviles](../mobile/src/types/) describen las siguientes relaciones l
 - `Member` identifica a un miembro operativo. `User` identifica una cuenta autenticada. No existe una vinculación completa para derivar la bandeja personal del trabajador desde las asignaciones.
 - `EquipmentInspection` mantiene una relación con el equipo. Su formulario actual utiliza un nombre de inspector fijo.
 
+## Identidad vehicular de la inspección · F09.4
+
+En [Inspection](../mobile/src/types/Inspection.ts), `identidadVehicular?: InspectionVehicleIdentity` es evidencia original de la inspección. Se serializa en `inspections` y, en el coordinador, antes en `pending_inspection_workflow_v1.inspection`. Se conserva la versión del marcador y no se migran registros anteriores.
+
+| Campo del objeto | Contrato |
+| --- | --- |
+| `version` | Número literal 1, independiente de la versión de F05 y del marcador. |
+| `vehicleId` | Referencia textual original, sin conversión numérica ni eliminación de ceros. |
+| `capturedAt` | Instante ISO UTC del reloj local, compartido con `evidenciaRevisionTecnica.fechaEvaluacion` y, en el coordinador, con `fechaInicio`. Permite contrastar consistencia interna, sin certificar la hora externamente. |
+| `patente`, `marca`, `modelo` | Textos opcionales. Solo se guardan campos utilizables de la misma ficha, sin espacios exteriores. Los valores ausentes o inválidos se omiten. |
+
+La captura usa la lectura persistida bajo la cola vehicular de F05. Se exige una referencia textual exacta y única para atribuir descriptores. Una colisión con una referencia heredada que el selector operacional trata como equivalente tampoco permite acreditar datos. Si el flujo existente admite el registro pero faltan todos los descriptores o la asociación es ambigua, se guarda únicamente versión, referencia e instante. Esto distingue la captura sin datos acreditables de un registro anterior. Un vehículo inexistente mantiene el rechazo de la validación vehicular existente.
+
+La [validación de identidad](../mobile/src/utils/inspectionVehicleIdentity.ts) contrasta versión, claves, referencia, instante y campos. Un marcador incompatible se conserva y se interrumpe su recuperación. Los marcadores anteriores sin identidad se recuperan sin completarla. Las transiciones comparan la inspección íntegra y las revisiones conservan los datos originales. Una edición posterior de la ficha no actualiza estas copias.
+
+Reportes utiliza `inspection_snapshot` si hay evidencia válida y descriptiva. Una captura vacía o dañada con referencia válida produce `inconsistent`, sin consultar otra ficha para sustituirla. Una referencia inutilizable produce `unidentified`. Solo en ausencia del campo se permite `current_vehicle` para una inspección actual con asociación verificable o `historical_incomplete` para una migrada. La proyección omite versión e instante de captura. La ausencia del campo en datos antiguos es indistinguible de su borrado directo fuera de la aplicación. AsyncStorage no acredita autenticidad frente a modificaciones externas.
+
 ## Migración de inspecciones históricas
 
 [inspection.service.ts](../mobile/src/services/inspection.service.ts) restaura la colección vigente, comprueba que el contenido cargado sea un arreglo y llama a `migrateLegacyInspections()`. Si falta la colección vigente, guarda los datos iniciales.

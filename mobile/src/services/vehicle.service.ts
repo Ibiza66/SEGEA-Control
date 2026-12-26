@@ -288,7 +288,22 @@ export function captureStoredInspectionEvidence(
     if (mileage === undefined || !Number.isSafeInteger(mileage) || mileage < vehicle.kilometraje) {
       throw new Error("El kilometraje ingresado es inferior al kilometraje registrado del vehículo.");
     }
-    return captureTechnicalInspectionEvidence(vehicleId);
+    const evidenciaRevisionTecnica = captureTechnicalInspectionEvidence(vehicleId);
+    // La selección operacional de F05 admite datos heredados. Solo acreditar
+    // descriptores si la misma ficha tiene una referencia textual exacta y única.
+    const unique = vehicle.id === vehicleId && vehicleId.trim() === vehicleId &&
+      vehicles.filter(item => String(item.id) === vehicleId).length === 1;
+    const description = (field: unknown) =>
+      unique && typeof field === "string" ? field.trim() || undefined : undefined;
+    const identidadVehicular = Object.freeze({
+      version: 1 as const,
+      vehicleId,
+      capturedAt: evidenciaRevisionTecnica.fechaEvaluacion,
+      patente: description(vehicle.patente),
+      marca: description(vehicle.marca),
+      modelo: description(vehicle.modelo),
+    });
+    return { evidenciaRevisionTecnica, identidadVehicular };
   });
 }
 

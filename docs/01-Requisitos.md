@@ -63,7 +63,7 @@ Los cuatro roles pueden consultar y exportar patente, marca y modelo exclusivame
 
 En inspecciones anteriores sin instantánea se permite utilizar una asociación actual verificable y única, indicando «Ficha actual». Las migradas sin evidencia verificable conservan la indicación de información histórica incompleta. No se reconstruirá su identidad desde el inventario actual.
 
-Se aprobó guardar una instantánea inmutable de patente, marca y modelo en cada nueva inspección. La falta de datos descriptivos no añadirá un bloqueo al registro y se conservarán las reglas operacionales existentes. Esta persistencia corresponde a F09.4. F09.3 solo implementa la proyección en el servicio. La presentación en pantalla y PDF sigue pendiente de F09.5 y F09.6.
+F09.4 guarda una [instantánea de identidad](03-BaseDeDatos.md) en las nuevas inspecciones y protege los datos originales durante las revisiones. La falta de datos descriptivos no añade bloqueos operacionales. La proyección de F09.3 prioriza la evidencia disponible. La presentación en pantalla y PDF sigue pendiente de F09.5 y F09.6.
 
 ## Reglas de seguridad y trazabilidad observadas
 

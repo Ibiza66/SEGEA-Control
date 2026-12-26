@@ -44,7 +44,7 @@ El servicio reconstruye el usuario a partir de cuentas locales de prueba. `src/c
 
 | Camino | Secuencia verificada en el código | Integración |
 | --- | --- | --- |
-| [Checklist visible](../mobile/app/check-in/checklist/vehicle.tsx) | `addInspection` → comprobación del registro → `updateVehicleMileage` → `syncVehicleMaintenanceTask` | Implementado. Ante incertidumbre conserva el registro en memoria para reintentar con el mismo ID. |
+| [Checklist visible](../mobile/app/check-in/checklist/vehicle.tsx) | `prepareInspectionSubmission` → `submission.save()` → comprobación del registro → `updateVehicleMileage` → `syncVehicleMaintenanceTask` | Implementado. Ante incertidumbre conserva el registro en memoria para reintentar con el mismo ID. |
 | [Servicio por etapas](../mobile/src/services/inspectionWorkflow.service.ts) | Preparar operación pendiente → persistir inspección → procesar kilometraje → sincronizar preventiva → sincronizar correctivas → comprobar resultados y retirar pendiente | Parcial. No se encontraron llamadas de preparación, ejecución o recuperación desde las pantallas. |
 
 El validador compartido se encuentra en [inspectionWorkflowValidation.service.ts](../mobile/src/services/inspectionWorkflowValidation.service.ts). Su uso no implica que la pantalla ejecute todas las etapas recuperables. Los servicios [correctiveMaintenance.service.ts](../mobile/src/services/correctiveMaintenance.service.ts) y [correctiveTaskGenerator.ts](../mobile/src/services/correctiveTaskGenerator.ts) evalúan incidentes y generan o consolidan tareas según las [reglas correctivas](../mobile/src/config/correctiveMaintenanceRules.ts).
@@ -59,7 +59,11 @@ El layout intenta recuperar una operación pendiente con administrador activo. L
 
 [report.service.ts](../mobile/src/services/report.service.ts) prepara los datos permitidos y verifica la sesión. [reportTemplate.ts](../mobile/src/templates/reportTemplate.ts) escapa contenido al producir HTML. [pdf.service.ts](../mobile/src/services/pdf.service.ts) comprueba disponibilidad de compartición, genera el PDF temporal y procura eliminarlo tras la operación. Los [documentos de mantención](../mobile/src/services/maintenanceDocument.service.ts) se gestionan por separado como archivos locales.
 
-### Identidad contextual en Reportes · F09.3
+### Captura de identidad y proyección en Reportes · F09.3 y F09.4
+
+El [checklist visible](../mobile/app/check-in/checklist/vehicle.tsx) usa `prepareInspectionSubmission()` y guarda directamente. La entrada `addInspection()` reutiliza esa preparación. El coordinador pasa por `prepareInspectionWorkflow()` y `persistInitialWorkflow()`. Ambas rutas convergen en `reserve()` y `captureSubmission()` de [inspection.service.ts](../mobile/src/services/inspection.service.ts). Se descartan las evidencias recibidas y se verifica la autoría. La lectura protegida de `captureStoredInspectionEvidence()` aporta la [identidad histórica](03-BaseDeDatos.md) y F05 antes de cualquier escritura del envío. El reintento comparte la copia privada mientras vive el proceso. Solo el coordinador cuenta con un marcador durable desde la primera escritura satisfactoria. Su escritor de avances exige un marcador existente.
+
+La identidad persistida se valida antes de proyectarla. Si está presente se excluye esa fila de la búsqueda de ficha actual, incluso cuando está dañada. Se retira el objeto crudo de las copias de inspección del reporte. La pantalla y el PDF siguen pendientes de consumir las etiquetas en F09.5 y F09.6.
 
 `loadReportSnapshot()` obtiene copias de las inspecciones visibles. El diccionario congelado `vehicleIdentities`, sin prototipo e indexado por ID de inspección, contiene [ReportVehicleIdentity](../mobile/src/types/ReportVehicleIdentity.ts). La función privada `projectIdentities()` no ofrece búsquedas públicas por ID. Excluye las migradas de la búsqueda y evita lecturas contextuales sin referencias actuales válidas. El administrador reutiliza su inventario autorizado. Para otros roles se lee una vez la colección local `vehicles` sin poblar el inventario global. Solo las coincidencias textuales exactas y únicas aportan campos descriptivos permitidos. Las proyecciones se congelan también en sus niveles internos.
 

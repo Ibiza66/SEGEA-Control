@@ -117,7 +117,7 @@ export async function prepareInspectionWorkflow(
 ): Promise<PendingInspectionWorkflow> {
   const verify = captureSessionCheck();
   const snapshot: Inspection = JSON.parse(
-    JSON.stringify({ ...inspection, evidenciaRevisionTecnica: undefined })
+    JSON.stringify({ ...inspection, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined })
   );
   verifyInspectionAuthor(snapshot);
 
@@ -143,6 +143,7 @@ export async function prepareInspectionWorkflow(
 async function executePendingWorkflow(
   pending: PendingInspectionWorkflow
 ): Promise<PendingInspectionWorkflow> {
+  const checkSession = captureSessionCheck();
   const initialUser =
     requireWorkflowPermission(pending);
 
@@ -158,6 +159,7 @@ async function executePendingWorkflow(
   };
 
   function verifySession() {
+    checkSession();
     const user = getCurrentUser();
 
     if (
@@ -173,6 +175,9 @@ async function executePendingWorkflow(
     requireWorkflowPermission(workflow);
   }
 
+  verifySession();
+  let recordInterruption = await writePendingInspectionWorkflow(workflow, verifySession, pending);
+
   // Guardar cada avance antes de continuar.
   async function saveCheckpoint(
     changes: Partial<PendingInspectionWorkflow>
@@ -184,18 +189,10 @@ async function executePendingWorkflow(
         new Date().toISOString(),
     };
 
-    await writePendingInspectionWorkflow(
-      updated
-    );
+    recordInterruption = await writePendingInspectionWorkflow(updated, verifySession, workflow);
 
     workflow = updated;
   }
-
-  verifySession();
-
-  await writePendingInspectionWorkflow(
-    workflow
-  );
 
   try {
     // ==========================================
@@ -311,28 +308,15 @@ async function executePendingWorkflow(
       });
     }
 
-   verifySession();
-
-return workflow;
-
-} catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Error desconocido durante la inspección.";
-
-    // Conservar la última etapa persistida.
+    verifySession();
+    return workflow;
+  } catch (error) {
     try {
-      await saveCheckpoint({
-        ultimoError: message,
-      });
-    } catch (storageError) {
-      console.error(
-        "No se pudo guardar el error del flujo de inspección.",
-        storageError
-      );
+      await recordInterruption();
+    } catch {
+      console.error("No se pudo registrar la interrupción de la inspección.");
     }
-
+    checkSession();
     throw error;
   }
 }
@@ -361,8 +345,10 @@ export async function executeInspectionWorkflow(
     );
   }
 
+  const checkSession = captureSessionCheck();
   return runExclusive(async () => {
     function verifyExecutionSession() {
+      checkSession();
       const user = getCurrentUser();
 
       if (
@@ -418,6 +404,7 @@ export async function executeInspectionWorkflow(
 async function finalizePendingWorkflow(
   workflow: PendingInspectionWorkflow
 ): Promise<PendingInspectionWorkflow> {
+  const checkSession = captureSessionCheck();
   const initialUser =
     requireWorkflowPermission(workflow);
 
@@ -485,7 +472,7 @@ async function finalizePendingWorkflow(
   }
 
   await removePendingInspectionWorkflow(
-    pending.inspection.id
+    pending.inspection.id, checkSession
   );
 
   return pending;
@@ -497,6 +484,7 @@ async function finalizePendingWorkflow(
 export async function recoverInspectionWorkflow():
   Promise<PendingInspectionWorkflow | null> {
 
+  const checkSession = captureSessionCheck();
   const initialUser = getCurrentUser();
 
   if (
@@ -517,6 +505,7 @@ export async function recoverInspectionWorkflow():
   return runExclusive(async () => {
 
     function verifyRecoverySession() {
+      checkSession();
       const user = getCurrentUser();
 
       if (

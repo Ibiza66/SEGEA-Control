@@ -77,9 +77,19 @@ export type TechnicalInspectionEvidence = Readonly<{
   versionCalculo: string;
 }>;
 
+export type InspectionVehicleIdentity = Readonly<{
+  version: 1;
+  vehicleId: string;
+  capturedAt: string;
+  patente?: string;
+  marca?: string;
+  modelo?: string;
+}>;
+
 export interface Inspection {
   id: string;
   vehicleId: string;
+  identidadVehicular?: InspectionVehicleIdentity;
 
   // Trabajador que realiza el checklist
   trabajadorId?: string;

@@ -109,7 +109,8 @@ test("El coordinador conserva el documento original al recuperar tras renovar", 
 
 test("Recuperar una operación anterior sin evidencia no reconstruye su vigencia", async t => {
   const input = await setup(t, "2030-01-01");
-  await pending.writePendingInspectionWorkflow(fixtures.createPendingWorkflow(input));
+  // Simular un marcador ya persistido por una versión anterior.
+  await storage.setItem(fixtures.WORKFLOW_STORAGE_KEY, JSON.stringify(fixtures.createPendingWorkflow(input)));
   await workflow.recoverInspectionWorkflow();
   const [record] = await fixtures.readStoredInspections();
   assert.equal(record.evidenciaRevisionTecnica, undefined);

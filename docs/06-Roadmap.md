@@ -42,8 +42,8 @@ Todos los hallazgos siguen pendientes. La última columna propone comprobaciones
 
 ## Trabajo técnico pendiente
 
-- **Inspecciones y recuperación.** Conectar la interfaz al [flujo recuperable](../mobile/src/services/inspectionWorkflow.service.ts). Comprobar la reanudación de operaciones pendientes tras interrupciones, incluidos los casos de guardado parcial. Verificar que los reintentos no dupliquen inspecciones, actualizaciones de kilometraje ni tareas.
-- **Correctivas.** Integrar la generación automática desde el check-in y comprobar su convivencia con las tareas preventivas y las correctivas manuales.
+- **Inspecciones y recuperación.** El [checklist de Check-in](../mobile/app/check-in/checklist/vehicle.tsx) guarda directamente y omite el [coordinador recuperable](../mobile/src/services/inspectionWorkflow.service.ts). Queda pendiente conectarlo, gestionar interrupciones y reintentos desde la interfaz y reanudar desde el marcador persistido al reabrir. Validar en Android físico los guardados parciales y la ausencia de duplicados de inspecciones, kilometraje y tareas.
+- **Correctivas.** Integrar en el flujo recuperable de Check-in la sincronización preventiva y la generación y sincronización automática de correctivas. Comprobar su convivencia con las correctivas manuales.
 - **Historial.** Consolidar la [migración y sus pruebas](03-BaseDeDatos.md), incluidos respaldos, duplicados, conflictos de identidad y ejecuciones repetidas. Conservar el origen y las referencias históricas.
 - **Protección de datos.** Revisar el acceso a vehículos, mantenciones y documentos al cambiar de sesión. Mantener el bloqueo móvil del borrado físico de vehículos e inspecciones y el acceso administrativo a documentos de mantención.
 - **Identidad y permisos.** Vincular usuarios autenticados y miembros. Comprobar los permisos efectivos de tareas, equipos y miembros en pantallas y servicios conforme a las [reglas vigentes](01-Requisitos.md). Consultar las decisiones de negocio que sigan abiertas.

@@ -1,6 +1,7 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isLegacyInspection } from "../utils/inspectionPermissions";
+import { validStoredIdentity } from "../utils/inspectionVehicleIdentity";
 import type { ReportVehicleIdentity } from "../types/ReportVehicleIdentity";
 import {
   captureSessionCheck,
@@ -109,7 +110,7 @@ function validReference(id: unknown): id is string {
   return typeof id === "string" && id.length > 0 && id.trim() === id;
 }
 
-type Descriptor = Pick<Vehicle, "patente" | "marca" | "modelo">;
+type Descriptor = Partial<Pick<Vehicle, "patente" | "marca" | "modelo">>;
 
 function resolveIdentity(
   inspection: Inspection,
@@ -117,11 +118,13 @@ function resolveIdentity(
 ): ReportVehicleIdentity {
   const { vehicleId } = inspection;
   if (!validReference(vehicleId)) return { status: "unidentified" };
-  if (isLegacyInspection(inspection)) return { status: "historical_incomplete", vehicleId };
-
-  const match = matches.get(vehicleId);
-  if (match === undefined) return { status: "unavailable", vehicleId };
   const inconsistent = { status: "inconsistent", vehicleId } as const;
+  const stored = inspection.identidadVehicular;
+  if (stored !== undefined && !validStoredIdentity(inspection)) return inconsistent;
+  if (!stored && isLegacyInspection(inspection)) return { status: "historical_incomplete", vehicleId };
+
+  const match = stored ?? matches.get(vehicleId);
+  if (match === undefined) return { status: "unavailable", vehicleId };
   if (!match) return inconsistent;
   const { patente, marca, modelo } = match;
   if ([patente, marca, modelo].some(field => field != null && typeof field !== "string")) {
@@ -138,7 +141,10 @@ function resolveIdentity(
   return {
     status: "resolved",
     vehicleId,
-    identity: Object.freeze({ source: "current_vehicle" as const, vehicleId, ...fields }),
+    identity: Object.freeze({
+      source: stored ? "inspection_snapshot" as const : "current_vehicle" as const,
+      vehicleId, ...fields,
+    }),
   };
 }
 
@@ -149,7 +155,8 @@ async function projectIdentities(
   inventory: readonly Vehicle[] | undefined,
   verify: () => void
 ): Promise<ReportSnapshot["vehicleIdentities"]> {
-  const allowed = new Set(inspections.filter(i => !isLegacyInspection(i))
+  const allowed = new Set(inspections.filter(i =>
+    i.identidadVehicular === undefined && !isLegacyInspection(i))
     .map(i => i.vehicleId).filter(validReference));
   const matches = new Map<string, Descriptor | null>();
   if (allowed.size) {
@@ -247,6 +254,9 @@ export async function loadReportSnapshot(): Promise<ReportSnapshot> {
   const vehicleIdentities = await projectIdentities(
     inspections, canIncludeVehicleInventory(currentUser) ? vehicles : undefined, verify
   );
+  // El reporte solo entrega la proyección autorizada, nunca el objeto persistente crudo.
+  const reportInspections = cloneReportData(inspections);
+  for (const row of reportInspections) delete row.identidadVehicular;
   verify();
 
   return {
@@ -257,7 +267,7 @@ export async function loadReportSnapshot(): Promise<ReportSnapshot> {
 
     vehicles: cloneReportData(vehicles),
     tasks: cloneReportData(tasks),
-    inspections: cloneReportData(inspections),
+    inspections: reportInspections,
     vehicleIdentities,
     members: cloneReportData(members),
   };
