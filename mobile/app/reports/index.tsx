@@ -307,7 +307,8 @@ export default function ReportsScreen() {
 
   const { updatedAt, pendingItems } = formatReportDates(
     validSnapshot.generatedAt,
-    pendingInspections
+    pendingInspections,
+    validSnapshot.vehicleIdentities
   );
 
   return (

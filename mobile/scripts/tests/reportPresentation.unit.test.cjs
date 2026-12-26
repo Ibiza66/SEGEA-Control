@@ -10,6 +10,7 @@ const generatedAt = "2026-01-18T03:00:59.999Z";
 
 test("Actualización y realización son instantes distintos en Santiago", () => {
   const inspection = Object.freeze({
+    id: "I-1",
     trabajadorNombre: "Trabajador de prueba",
     vehicleId: "VH-001",
     fecha: "2026-07-18T03:00:00.000Z",
@@ -18,11 +19,13 @@ test("Actualización y realización son instantes distintos en Santiago", () => 
   });
   const pending = Object.freeze([inspection]);
   const original = structuredClone(pending);
-  assert.deepEqual(formatReportDates(generatedAt, pending), {
+  assert.deepEqual(formatReportDates(generatedAt, pending, {}), {
     updatedAt: "18-01-2026 · 00:00 h",
     pendingItems: [{
       title: "Trabajador de prueba",
-      subtitle: "17-07-2026 · 23:00 h • Vehículo VH-001",
+      inspectionId: "I-1",
+      vehicleLabel: "Vehículo · Ref. VH-001",
+      subtitle: "17-07-2026 · 23:00 h",
     }],
   });
   assert.deepEqual(pending, original);
@@ -30,12 +33,12 @@ test("Actualización y realización son instantes distintos en Santiago", () => 
 
 test("Conserva orden, identificadores, nombre alternativo y días sin hora", () => {
   const { pendingItems } = formatReportDates(generatedAt, [
-    { vehicleId: "009", fecha: "2026-09-06" },
-    { vehicleId: "A-2", fecha: "2026-01-18T10:30:00+02:00", trabajadorNombre: "Prueba" },
-  ]);
+    { id: "I-2", vehicleId: "009", fecha: "2026-09-06" },
+    { id: "I-1", vehicleId: "A-2", fecha: "2026-01-18T10:30:00+02:00", trabajadorNombre: "Prueba" },
+  ], {});
   assert.deepEqual(pendingItems, [
-    { title: "Trabajador sin identificar", subtitle: "06-09-2026 • Vehículo 009" },
-    { title: "Prueba", subtitle: "18-01-2026 · 05:30 h • Vehículo A-2" },
+    { inspectionId: "I-2", title: "Trabajador sin identificar", subtitle: "06-09-2026", vehicleLabel: "Vehículo · Ref. 009" },
+    { inspectionId: "I-1", title: "Prueba", subtitle: "18-01-2026 · 05:30 h", vehicleLabel: "Vehículo · Ref. A-2" },
   ]);
 });
 
@@ -48,8 +51,9 @@ for (const [scenario, fecha, label] of [
   ["orden sin confirmar con guiones", "15-10-2026", "Fecha sin confirmar"],
 ]) {
   test(scenario, () => {
-    const { pendingItems } = formatReportDates(generatedAt, [{ vehicleId: "1", fecha }]);
-    assert.equal(pendingItems[0].subtitle, label + " • Vehículo 1");
+    const { pendingItems } = formatReportDates(generatedAt, [{ id: "I-1", vehicleId: "1", fecha }], {});
+    assert.equal(pendingItems[0].subtitle, label);
+    assert.equal(pendingItems[0].vehicleLabel, "Vehículo · Ref. 1");
   });
 }
 
@@ -60,6 +64,6 @@ test("Sin pendientes, conserva la actualización y sus mensajes de respaldo", ()
     ["incorrecta", "Fecha inválida"],
     ["2026-07-18T10:30", "Fecha sin confirmar"],
   ]) {
-    assert.deepEqual(formatReportDates(value, []), { updatedAt, pendingItems: [] });
+    assert.deepEqual(formatReportDates(value, [], {}), { updatedAt, pendingItems: [] });
   }
 });

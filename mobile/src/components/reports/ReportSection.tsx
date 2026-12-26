@@ -1,7 +1,9 @@
 import { StyleSheet, Text, View } from "react-native";
 
 type Item = {
+  inspectionId?: string;
   title: string;
+  vehicleLabel?: string;
   subtitle?: string;
 };
 
@@ -27,12 +29,18 @@ export default function ReportSection({
       ) : (
         items.map((item, index) => (
           <View
-            key={index}
+            key={item.inspectionId ?? index}
             style={styles.item}
           >
             <Text style={styles.itemTitle}>
               {item.title}
             </Text>
+
+            {item.vehicleLabel && (
+              <Text style={styles.itemSubtitle}>
+                {item.vehicleLabel}
+              </Text>
+            )}
 
             {item.subtitle && (
               <Text style={styles.itemSubtitle}>

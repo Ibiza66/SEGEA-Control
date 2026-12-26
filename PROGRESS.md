@@ -17,7 +17,7 @@
 | F09.2 · Contrato y presentación | Técnicamente aprobada. Validación física agrupada pendiente tras la integración. |
 | F09.3 · Proyección y aislamiento | Técnicamente aprobada. Validación física agrupada pendiente tras integrar. |
 | F09.4 · Captura inmutable | Técnicamente aprobada. Validación física agrupada pendiente. |
-| F09.5 · Reportes | Pendiente de proyección autorizada y procedencia verificable. |
+| F09.5 · Reportes | Técnicamente aprobada para inspecciones pendientes. Validación física agrupada pendiente. |
 | F09.6 · PDF | Pendiente de integración del mismo criterio con escape HTML en la plantilla. |
 | F09.7 · Regresión y Android | Pendiente de integración y validación física agrupada al finalizar M5.7.6.6.7.4. |
 
@@ -60,6 +60,18 @@ F09 y M5.7.6.6.7.4 siguen abiertos. F08.5 queda pendiente de validación agrupad
 **Ronda final en Node.** Las ocho pruebas defensivas adicionales cubren D5, marcadores obsoletos o ausentes, sesión ajena, inyección de errores y protección de la primera escritura. Pasaron 36 casos de F09.4 y 333 anteriores, 369 distintos y 609 ejecuciones satisfactorias al repetir 120 temporales en America/Santiago, UTC y Asia/Tokyo. TypeScript y `git diff --check` sin errores. ESLint sin errores y con seis advertencias preexistentes entre las doce generales.
 
 **Pendiente arquitectónico de Check-in.** La interfaz aún guarda directamente y omite el coordinador. El [trabajo técnico pendiente](docs/06-Roadmap.md#trabajo-técnico-pendiente) conserva la integración efectiva, recuperación durable desde el marcador persistido, sincronización preventiva y correctiva, gestión de interrupciones y reintentos desde la interfaz y validación física del recorrido completo. F09.5 y F09.6 no se iniciaron. F05 integral, F06.2 y F07 esperan confirmación empresarial.
+
+### F09.5 · Identidad visible en Reportes desde `63fbcaa`
+
+**Integración.** La [pantalla](mobile/app/reports/index.tsx) entrega a [formatReportDates](mobile/src/utils/reportPresentation.ts) la fecha de generación, las inspecciones actuales pendientes ya filtradas y `validSnapshot.vehicleIdentities`. Solo «Inspecciones pendientes» tenía una referencia vehicular genérica. [ReportSection](mobile/src/components/reports/ReportSection.tsx) usa `inspectionId` como clave y muestra nombre, `vehicleLabel` y fecha de realización en textos separados sin límite de líneas. Esta sección no tenía navegación al detalle. Se conservan tareas, contador administrativo de vehículos, históricos, permisos, orden, sesión y exportación.
+
+**Procedencia y respaldo.** Se lee exclusivamente la propiedad propia del diccionario correspondiente a `inspection.id`. No se consultan servicios ni inventarios. [formatReportVehicleIdentity](mobile/src/utils/reportVehicleIdentity.ts) mantiene las etiquetas originales y distingue «Ficha actual». Si falta una entrada propia utilizable se emplea `restricted` con la referencia original. Una discrepancia de vehículo se trata como `inconsistent`. Una referencia inutilizable produce «Vehículo no identificado». Los identificadores especiales no recuperan propiedades heredadas. La correspondencia entre dos inspecciones del mismo vehículo depende de las claves del diccionario autorizado de F09.3. La proyección no contiene otro ID de inspección que permita detectar un intercambio externo de esas entradas.
+
+**Validación final.** Pasaron los [23 casos de F09.5](mobile/scripts/tests/reportVehiclePresentation.unit.test.cjs) y los 369 anteriores. Los 21 casos de presentación se complementaron con dos pruebas permanentes de renderizado estático del TSX real de ReportSection en Node con elementos nativos simulados. Comprueban orden de nombre, identidad extensa con «Ficha actual» y fecha, ausencia de truncamiento explícito, tareas sin etiqueta y conservación de entradas. Se adaptaron [reportPresentation.unit.test.cjs](mobile/scripts/tests/reportPresentation.unit.test.cjs) y [reportPdfDates.unit.test.cjs](mobile/scripts/tests/reportPdfDates.unit.test.cjs) para verificar por separado fecha y etiqueta. Se conservaron las expectativas temporales y las comparaciones con el HTML del PDF. Total de 392 casos distintos y 632 ejecuciones satisfactorias, con 120 temporales en cada zona (America/Santiago, UTC y Asia/Tokyo). TypeScript y `git diff --check` sin errores. ESLint con 0 errores y 12 advertencias generales preexistentes, una de ellas sobre `reloadKey` en Reportes.
+
+**Dependencia de F09.6.** El PDF deberá reutilizar los criterios defensivos de selección de la pantalla para entradas ausentes, referencias incompatibles, identidades restringidas, evidencia histórica, identificadores especiales y descriptores parciales. Sigue pendiente la integración y la comparación de etiquetas entre ambos canales.
+
+**Android pendiente.** Comprobar en dispositivo los cuatro roles, cambios de sesión, nombres y etiquetas largas, tamaño de fuente, saltos de línea, visibilidad de «Ficha actual», referencias parciales e inconsistentes, dos registros del mismo vehículo tras editarlo, fechas, tareas y listas vacías. Los históricos migrados siguen fuera de pendientes. Sin validación física en este bloque. F09.6 no iniciada. Sigue pendiente conectar Check-in con el coordinador recuperable según el roadmap. F09 y M5.7.6.6.7.4 permanecen abiertos. F05 integral, F06.2 y F07 siguen pendientes de confirmación empresarial.
 
 ## F08 · Presentación de fechas en reportes · M5.7.6.6.7.4
 

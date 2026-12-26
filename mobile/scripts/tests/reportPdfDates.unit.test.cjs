@@ -33,8 +33,9 @@ function cells(html, heading) {
 function compare(fecha, expected, pdfExpected = expected) {
   const rows = Object.freeze([inspection(fecha)]);
   const before = structuredClone(rows);
-  const screen = formatReportDates(generatedAt, rows);
-  assert.equal(screen.pendingItems[0].subtitle, expected + " • Vehículo V-001");
+  const screen = formatReportDates(generatedAt, rows, {});
+  assert.equal(screen.pendingItems[0].subtitle, expected);
+  assert.equal(screen.pendingItems[0].vehicleLabel, "Vehículo · Ref. V-001");
   for (const scope of ["personal", "inspections", "operational", "general"]) {
     const html = buildReportHTML([], [], rows, [], scope);
     const [row] = cells(html, "Fecha");
@@ -87,7 +88,7 @@ test("R22 mantiene el original inválido escapado una sola vez", () => {
 test("El encabezado usa la hora de generación, independiente de la inspección y revisión", t => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(generatedAt) });
   const rows = [{ ...inspection("2025-07-18T10:30:00Z"), fechaRevision: "2025-07-19T10:30:00Z" }];
-  const screen = formatReportDates(generatedAt, rows);
+  const screen = formatReportDates(generatedAt, rows, {});
   const render = () => buildReportHTML([], [], rows, [], "personal");
   const first = render();
   assert.equal(screen.updatedAt, "01-01-2026 · 00:00 h");
