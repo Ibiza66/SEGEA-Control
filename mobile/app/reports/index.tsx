@@ -41,6 +41,8 @@ import {
   isLegacyInspection,
 } from "../../src/utils/inspectionPermissions";
 
+import { formatReportDates } from "../../src/utils/reportPresentation";
+
 import {
   generateReportPDF,
 } from "../../src/services/pdf.service";
@@ -192,18 +194,6 @@ export default function ReportsScreen() {
         inspection.estado === "Rechazada"
     );
 
-  const pendingItems =
-    pendingInspections.map(
-      (inspection) => ({
-        title:
-          inspection.trabajadorNombre ||
-          "Trabajador sin identificar",
-
-        subtitle:
-          `${inspection.fecha} • Vehículo ${inspection.vehicleId}`,
-      })
-    );
-
   const recentTasks =
     isGeneral && validSnapshot
       ? validSnapshot.tasks
@@ -315,6 +305,11 @@ export default function ReportsScreen() {
     );
   }
 
+  const { updatedAt, pendingItems } = formatReportDates(
+    validSnapshot.generatedAt,
+    pendingInspections
+  );
+
   return (
     <ScrollView
       style={styles.container}
@@ -329,10 +324,7 @@ export default function ReportsScreen() {
       </Text>
 
       <Text style={styles.updatedAt}>
-        Actualizado:{" "}
-        {new Date(
-          validSnapshot.generatedAt
-        ).toLocaleString("es-CL")}
+        Actualizado: {updatedAt}
       </Text>
 
       {isGeneral && (
