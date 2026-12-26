@@ -14,6 +14,16 @@ Antes de iniciar actividades, el trabajador debe completar el checklist. La apli
 
 La decisión distingue estado administrativo, vigencia documental, evaluación automática del checklist, aptitud operacional y revisión humana. La autorización sigue pendiente de implementación. SEGEA debe confirmar la clasificación crítica definitiva, el efecto de la revisión técnica vencida y las acciones posteriores a un rechazo humano.
 
+### F05 · Validación física en Android · 25 de diciembre de 2026
+
+**Componente documental concluido y validado.** La responsable aprobó el [acta de validación de F05](docs/Validacion-F05.md). F05 integral y la etapa M5.7.6.6.7.4 siguen abiertos. Esta entrada actualiza los pendientes de Android de los bloques anteriores para los escenarios comprobados.
+
+**Dispositivo físico con Expo Go.** Los cuatro estados fueron coherentes entre detalle, búsqueda, selección de check-in, checklist y avisos locales. La inspección del 25/12 del Toyota Hilux AA-BB-11 con revisión vencida y 13 puntos favorables quedó «Por evaluar», sin autorizar la salida. La renovación conservó la fecha documental, el estado, la fecha de evaluación, la procedencia y la versión del cálculo originales. Los datos persistieron al cerrar y reabrir Expo Go. Los registros anteriores mostraron «Sin evidencia documental». El vehículo ZZ-ZZ-99 sin fecha mostró «Verificación documental pendiente» y el aviso correspondiente. Una renovación con suficiente vigencia retiró el aviso de vencimiento.
+
+Con vencimiento el 26/12/2026, al cambiar la fecha sin reiniciar Expo Go se observó «Vigente» el 25, «Vence hoy» el 26 y «Vencida» con «Vencido hace 1 día» el 27. Al restaurar la fecha y hora automáticas el 25 volvió a «Vigente» con «Falta 1 día». No se probaron notificaciones push ni el paso natural por medianoche en primer plano continuo.
+
+**Automatización independiente sobre `23c7be6`.** Pasaron los 70 casos F05 en cada una de tres zonas horarias y las 160 regresiones. Son 230 casos distintos y 370 ejecuciones. TypeScript sin errores. ESLint general con 0 errores y 12 advertencias. La regla empresarial de vencimiento, la evaluación automática definitiva y la autorización operacional quedan pendientes. Falta comparar la decisión operacional ante revisiones vigentes y vencidas una vez definida e integrada la regla.
+
 ### F05 · Corrección de trazabilidad · 25 de diciembre de 2026
 
 **F05 y M5.7.6.6.7.4 siguen abiertos.** Sobre el bloque local basado en `d2337d1` se corrigieron dos defectos del registro directo. La primera captura podía usar un vehículo desactualizado en memoria y el reintento tras un fallo de escritura podía recalcular la evidencia con una renovación posterior.
