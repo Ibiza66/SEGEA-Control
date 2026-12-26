@@ -8,6 +8,29 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F09 · Identificación vehicular en Reportes y PDF
+
+**F09.1 auditada y aprobada.** Base `0cb20852ee6c2c4220551ed3674bd85c03d1e161`. La pantalla muestra el identificador interno. El PDF general consulta la ficha actual, incluso para inspecciones migradas. La inspección no acredita patente, marca ni modelo originales. Se aprobó la estrategia híbrida para distinguir evidencia capturada y ficha actual autorizada sin reconstruir el pasado.
+
+| Subetapa aprobada | Estado y dependencia |
+| --- | --- |
+| F09.2 · Contrato y presentación | Técnicamente aprobada. Validación física agrupada pendiente tras la integración. |
+| F09.3 · Proyección y aislamiento | Pendiente de autorización expresa de campos por rol y canal, tratamiento de registros anteriores y consultas permitidas. El inventario general sigue reservado al administrador. |
+| F09.4 · Captura inmutable | Pendiente de autorización expresa de persistencia. Preservar originales, reintentos y recuperación sin completar retrospectivamente inspecciones. |
+| F09.5 · Reportes | Pendiente de proyección autorizada y procedencia verificable. |
+| F09.6 · PDF | Pendiente de integración del mismo criterio con escape HTML en la plantilla. |
+| F09.7 · Regresión y Android | Pendiente de integración y validación física agrupada al finalizar M5.7.6.6.7.4. |
+
+**Contrato de F09.2.** [ReportVehicleIdentity](mobile/src/types/ReportVehicleIdentity.ts) conserva el identificador original de la inspección autorizada. Solo `resolved` admite una identidad con identificador coincidente, una fuente y al menos un campo entre patente, marca y modelo. [formatReportVehicleIdentity](mobile/src/utils/reportVehicleIdentity.ts) produce texto plano. Distingue `inspection_snapshot` de `current_vehicle`, siempre rotulada «Ficha actual». Conserva la referencia sin convertirla a número. Las referencias ausentes, no textuales o con espacios exteriores se omiten. Una identidad resuelta incompatible, vacía o mal formada se indica como inconsistente.
+
+Los estados `unidentified`, `unavailable`, `historical_incomplete`, `inconsistent` y `restricted` excluyen la identidad. En restricción solo se utiliza la referencia autorizada, incluso ante campos adicionales. La utilidad no acredita procedencia, permisos ni unicidad en el inventario. El futuro servicio deberá verificar estos aspectos antes de entregar una fila. No se han conectado la pantalla ni la exportación. No cambian servicios, permisos, almacenamiento, pruebas de privacidad, F05 ni F08.
+
+**Pruebas automatizadas en Node.** Pasaron los [27 casos de F09.2](mobile/scripts/tests/reportVehicleIdentity.unit.test.cjs) y los 280 casos anteriores. La matriz incluye 120 casos temporales por zona (`America/Santiago`, `UTC`, `Asia/Tokyo`) y 160 regresiones adicionales. Total de 307 casos diferentes y 547 ejecuciones aprobadas por ronda completa. TypeScript y ESLint de los tres archivos nuevos sin incidencias. ESLint general con 0 errores y 12 advertencias preexistentes. `git diff --check` y revisión de espacios de los archivos nuevos sin errores.
+
+**Matriz física pendiente en Android.** Tras integrar, comparar pantalla y PDF por los cuatro roles, alternar trabajadores y sesiones, comprobar ausencia de vehículos ajenos, etiquetas completas, parciales y largas, ceros iniciales, referencias ausentes o inconsistentes e históricos sin evidencia. Distinguir ficha actual de instantánea después de editar el vehículo y reabrir la aplicación. Revisar legibilidad, fechas F08 y paginación. Ningún escenario físico de F09 se ejecutó en este bloque.
+
+F09 y M5.7.6.6.7.4 siguen abiertos. F08.5 queda pendiente de validación agrupada. F05 documental está concluido y validado. F05 integral, F06.2 y F07 continúan pendientes de confirmación empresarial.
+
 ## F08 · Presentación de fechas en reportes · M5.7.6.6.7.4
 
 **F08.1 auditado y aprobado sobre `a517941`.** La [pantalla de reportes](mobile/app/reports/index.tsx#L203) presenta directamente la fecha ISO de las inspecciones pendientes. La [plantilla PDF](mobile/src/templates/reportTemplate.ts#L19-L49) ya conserva fechas civiles reconocidas y convierte instantes a Santiago. La auditoría identificó diferencias entre esas vistas, duplicación de formatos y riesgos de desplazar días civiles o interpretar registros ambiguos.
