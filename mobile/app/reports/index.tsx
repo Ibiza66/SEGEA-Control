@@ -1,3 +1,4 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 
 import {
   useCallback,
@@ -8,7 +9,6 @@ import {
 import {
   ActivityIndicator,
   Alert,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -312,7 +312,7 @@ export default function ReportsScreen() {
   );
 
   return (
-    <ScrollView
+    <ScreenScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
     >
@@ -475,7 +475,7 @@ export default function ReportsScreen() {
           </Text>
         </View>
       )}
-    </ScrollView>
+    </ScreenScrollView>
   );
 }
 

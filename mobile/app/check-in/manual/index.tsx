@@ -1,7 +1,8 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 
 import { useCallback, useMemo, useState } from "react";
 import { router, useFocusEffect } from "expo-router";
-import { Alert, ScrollView, StyleSheet, Text } from "react-native";
+import { Alert, StyleSheet, Text } from "react-native";
 
 import GradientBackground from "@/src/components/layout/GradientBackground";
 import SearchBar from "@/src/components/common/SearchBar";
@@ -72,7 +73,7 @@ export default function ManualSearchScreen() {
 
   return (
     <GradientBackground>
-      <ScrollView
+      <ScreenScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
       >
@@ -127,7 +128,7 @@ export default function ManualSearchScreen() {
             )}
           </>
         )}
-      </ScrollView>
+      </ScreenScrollView>
     </GradientBackground>
   );
 }

@@ -1,3 +1,4 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 
 import { useCallback, useState } from "react";
 import TechnicalInspectionStatus from "../../../src/components/vehicles/TechnicalInspectionStatus";
@@ -9,7 +10,6 @@ import {
 
 import {
   ActivityIndicator,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -158,7 +158,7 @@ export default function InspectionDetailsScreen() {
   }
 
   return (
-    <ScrollView
+    <ScreenScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
     >
@@ -239,7 +239,7 @@ export default function InspectionDetailsScreen() {
             "Sin observaciones"}
         </Text>
       </View>
-    </ScrollView>
+    </ScreenScrollView>
   );
 }
 

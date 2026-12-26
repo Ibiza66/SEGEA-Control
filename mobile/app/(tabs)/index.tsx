@@ -1,5 +1,6 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { router } from "expo-router";
@@ -159,7 +160,8 @@ export default function HomeScreen() {
 
   return (
     <GradientBackground>
-      <ScrollView
+      <ScreenScrollView
+        androidContentStyle={{ paddingTop: Theme.spacing.md, paddingBottom: Theme.spacing.md }}
         style={styles.container}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -204,7 +206,7 @@ export default function HomeScreen() {
         {user && (
           <QuickActions role={user.rol} />
         )}
-      </ScrollView>
+      </ScreenScrollView>
     </GradientBackground>
   );
 }

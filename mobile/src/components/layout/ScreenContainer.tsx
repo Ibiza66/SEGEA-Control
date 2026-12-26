@@ -1,5 +1,6 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 import { ReactNode } from "react";
-import { ScrollView, StyleSheet } from "react-native";
+import { StyleSheet } from "react-native";
 
 import GradientBackground from "./GradientBackground";
 import { Theme } from "../../theme/theme";
@@ -13,14 +14,15 @@ export default function ScreenContainer({
 }: Props) {
   return (
     <GradientBackground>
-      <ScrollView
+      <ScreenScrollView
+        androidContentStyle={{ paddingTop: Theme.spacing.md, paddingBottom: Theme.spacing.md }}
         style={styles.container}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
         {children}
-      </ScrollView>
+      </ScreenScrollView>
     </GradientBackground>
   );
 }

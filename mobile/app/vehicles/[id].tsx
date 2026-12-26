@@ -1,3 +1,4 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 
 import { useCallback, useState } from "react";
 import {
@@ -8,7 +9,6 @@ import {
 
 import {
   Alert,
-  ScrollView,
   Text,
   View,
   StyleSheet,
@@ -143,7 +143,10 @@ export default function VehicleDetailScreen() {
 
   return (
     <GradientBackground>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScreenScrollView
+        androidContentStyle={{ paddingTop: Theme.spacing.lg }}
+        contentContainerStyle={styles.content}
+      >
         <View style={styles.card}>
           <Text style={styles.title}>
             {vehicle.marca} {vehicle.modelo}
@@ -180,7 +183,7 @@ export default function VehicleDetailScreen() {
             />
           )}
         </View>
-      </ScrollView>
+      </ScreenScrollView>
     </GradientBackground>
   );
 }

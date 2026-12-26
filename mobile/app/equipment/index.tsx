@@ -1,8 +1,9 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { router } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import EquipmentCard from "../../src/components/cards/EquipmentCard";
 import AppInput from "../../src/components/ui/AppInput";
@@ -15,6 +16,7 @@ import {
 import { Equipment } from "../../src/types/Equipment";
 
 export default function EquipmentScreen() {
+  const { top } = useSafeAreaInsets();
   const [equipments, setEquipments] = useState<Equipment[]>([]);
   const [search, setSearch] = useState("");
 
@@ -41,7 +43,7 @@ export default function EquipmentScreen() {
   });
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, Platform.OS === "android" && { paddingTop: top + 20 }]}>
       <Text style={styles.title}>Equipos</Text>
 
       <AppInput
@@ -100,7 +102,8 @@ const styles = StyleSheet.create({
   },
 
   list: {
-    paddingBottom: 200,
+    // La barra ya ocupa su fila. Reservar solo el botón flotante y su separación.
+    paddingBottom: Platform.OS === "android" ? 65 + 30 : 200,
   },
 
   fab: {

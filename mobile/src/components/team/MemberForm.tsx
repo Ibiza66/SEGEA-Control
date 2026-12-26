@@ -1,4 +1,5 @@
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
+import { Alert, StyleSheet, View } from "react-native";
 import { useState } from "react";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
@@ -90,7 +91,7 @@ const guardar = async () => {
   router.replace("/team");
 };
     return (
-  <ScrollView
+  <ScreenScrollView
     contentContainerStyle={styles.container}
     keyboardShouldPersistTaps="handled"
   >
@@ -141,7 +142,7 @@ const guardar = async () => {
       }
       onPress={guardar}
     />
-  </ScrollView>
+  </ScreenScrollView>
 );
 }
 const styles = StyleSheet.create({

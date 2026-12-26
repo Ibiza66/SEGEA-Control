@@ -1,5 +1,6 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 import { router } from "expo-router";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import GradientBackground from "@/src/components/layout/GradientBackground";
@@ -14,7 +15,8 @@ export default function CheckInScreen() {
 
   return (
     <GradientBackground>
-      <ScrollView
+      <ScreenScrollView
+        androidContentStyle={{ paddingTop: Theme.spacing.md }}
         style={styles.container}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -55,7 +57,7 @@ export default function CheckInScreen() {
             onPress={() => navigate("/check-in/manual")}
           />
         </View>
-      </ScrollView>
+      </ScreenScrollView>
     </GradientBackground>
   );
 }

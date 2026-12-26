@@ -1,3 +1,4 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, Text, View, Pressable } from "react-native";
 import { router } from "expo-router";
@@ -23,7 +24,12 @@ export default function ProfileScreen() {
   );
 
   return (
-    <View style={styles.container}>
+    <ScreenScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      androidContentStyle={{ paddingTop: 20 }}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.avatar}>
         <Ionicons name="person" size={70} color="#FFFFFF" />
       </View>
@@ -67,7 +73,7 @@ export default function ProfileScreen() {
         <Ionicons name="create-outline" size={22} color="#FFF" />
         <Text style={styles.buttonText}>Editar perfil</Text>
       </Pressable>
-    </View>
+    </ScreenScrollView>
   );
 }
 
@@ -75,6 +81,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F5F7FA",
+  },
+  content: {
+    flexGrow: 1,
     alignItems: "center",
     paddingTop: 50,
     paddingHorizontal: 20,

@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -363,7 +364,7 @@ const styles = StyleSheet.create({
   list: {
     flexGrow: 1,
     paddingBottom:
-      Theme.layout.bottomBarHeight + Theme.spacing.lg,
+      Platform.OS === "android" ? Theme.spacing.lg : Theme.layout.bottomBarHeight + Theme.spacing.lg,
   },
 
   emptyContainer: {

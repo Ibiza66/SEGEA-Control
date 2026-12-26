@@ -1,10 +1,10 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   Alert,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -91,7 +91,7 @@ useFocusEffect(
   }
 
   return (
-    <ScrollView style={styles.container}>
+    <ScreenScrollView style={styles.container}>
       <View style={styles.headerCard}>
         {equipment.foto ? (
   <Image
@@ -268,7 +268,7 @@ useFocusEffect(
         <Ionicons name="trash-outline" size={22} color="white" />
         <Text style={styles.buttonText}>Eliminar equipo</Text>
       </Pressable>
-    </ScrollView>
+    </ScreenScrollView>
   );
 }
 

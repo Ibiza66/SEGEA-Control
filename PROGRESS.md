@@ -8,6 +8,32 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F10 · Áreas seguras en Android desde `1a516bd`
+
+**F10 técnicamente aprobada.** M5.7.6.6.7.4 sigue abierta y queda pendiente la validación física agrupada en Android. El [alcance original](docs/06-Roadmap.md#hallazgos-abiertos-de-android) es mantener visibles y accesibles los textos y controles próximos a las barras del sistema. No se dispone de una reproducción física por pantalla en esta sesión.
+
+**Diagnóstico.** [Android](mobile/app.json) utiliza dibujo hasta los bordes en orientación vertical. El [Stack](mobile/app/_layout.tsx) y las [pestañas](mobile/app/%28tabs%29/_layout.tsx) ocultan los encabezados nativos. Inicio y otras rutas confiaban en espacios fijos. En Avisos y Perfil el margen superior se desplazaba con el contenido. La barra nativa de pestañas está oculta. [BottomNavigation](mobile/src/components/layout/BottomNavigation.tsx) ya ocupa una fila debajo del Stack y aplica el margen inferior del sistema. Reservar su altura otra vez dentro de las listas dejaba espacio sobrante.
+
+**Corrección localizada.** [ScreenScrollView](mobile/src/components/layout/ScreenScrollView.tsx) protege únicamente el borde superior en Android mediante la dependencia existente. Mantiene ese borde fuera del desplazamiento. Se aplicó en Inicio, Avisos, Perfil, Reportes, selección y búsqueda de Check-in, ficha de vehículo, historial, equipos, miembros y [ScreenContainer](mobile/src/components/layout/ScreenContainer.tsx) para tareas y mantenciones. Configuración, perfil independiente, edición y contraseña pasaron de vistas fijas a contenido desplazable para alcanzar los últimos controles con poco espacio. El desplazamiento de esas cuatro vistas también queda disponible en otras plataformas.
+
+Las listas de equipos y miembros y el formulario de equipos protegen el encabezado fuera del desplazamiento. Se redujeron reservas inferiores redundantes en Android sin quitar el espacio para botones flotantes. Se conservaron la navegación, los encabezados, el acceso público y las rutas ya protegidas, incluido el checklist vehicular. No se añadieron márgenes al layout raíz ni se cambiaron permisos, servicios o reglas.
+
+**Pruebas automatizadas.** Los [cinco casos de F10](mobile/scripts/tests/screenSafeArea.unit.test.cjs) verifican propiedades del TSX con componentes nativos simulados, sin medir geometría física. Pasaron los 421 casos previos y los cinco nuevos, 426 casos distintos y 666 ejecuciones con 120 temporales por zona en America/Santiago, UTC y Asia/Tokyo. TypeScript sin emisión y `git diff --check` sin errores. ESLint sobre 24 archivos móviles sin errores y con una advertencia anterior por `reloadKey` en Reportes. ESLint general sin errores y con 10 advertencias. Al ajustar importaciones se retiraron dos símbolos sin uso.
+
+**Matriz física agrupada pendiente.** En Android vertical repetir con gestos y tres botones, pantalla pequeña, recorte de cámara si está disponible, fuente normal y ampliada. Registrar dispositivo, versión, rol y capturas anonimizadas al inicio y al final del desplazamiento. No se realizaron pruebas en dispositivo.
+
+| Recorrido | Comprobación pendiente |
+|---|---|
+| Acceso, Inicio, Avisos, Tareas y Perfil | Entrar, alternar pestañas y volver. Verificar logo, títulos y contenido al desplazar, sin invadir la barra de estado. Probar los cuatro accesos inferiores sin huecos dobles. |
+| Trabajador en Check-in y vehículos | Abrir búsqueda manual, usar y ocultar el teclado, seleccionar vehículo y revisar ficha e inspecciones. Comprobar acceso a iniciar, volver y enviar sin alterar el flujo. |
+| Reportes y revisión de inspecciones por rol | Reutilizar la [matriz F09](docs/Validacion-F09.md). Revisar primera y última fila, listas vacías o largas, exportación y acciones de revisión autorizadas. |
+| Equipos, miembros, tareas y mantenciones | Con perfiles autorizados, comprobar que los botones flotantes permitan descubrir la última tarjeta y que los formularios, documentos y acciones finales sean accesibles con teclado abierto y cerrado. |
+| Configuración, perfil, edición y contraseña | Revisar controles finales y foco con teclado y TalkBack. Comprobar el retorno sin saltos ni recortes. |
+
+**Revisión final.** Se repitió la regresión con los resultados anteriores. Los reemplazos conservan las propiedades y eventos existentes. No se encontraron referencias de desplazamiento que requirieran adaptación ni anidamientos nuevos de listas. Las listas de equipos y miembros reservan 95 unidades en Android para el botón de 65 y su separación de 30. La revisión de teclado, iOS y web se limitó al código y las propiedades simuladas. Falta comprobar la interacción real, especialmente en las cuatro vistas antes fijas.
+
+F09.7 conserva su aprobación técnica. F09 integral y el cierre físico de F10 quedan pendientes. F11 sin iniciar. Sin implementación de nuevas reglas F05–F07 ni avance automático del checklist.
+
 ## Incorporación documental de SEGEA desde `3073a0a`
 
 **Estado vigente.** Las [reglas empresariales consolidadas](docs/Reglas-Empresariales-SEGEA.md) actualizan los pendientes de confirmación de las entradas históricas. Se recibieron respuestas y antecedentes de cinco formularios revisados en ChatGPT. Este bloque utilizó el resumen proporcionado, sin acceso directo a las planillas ni incorporación de originales al repositorio.

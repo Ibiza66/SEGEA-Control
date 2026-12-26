@@ -1,8 +1,8 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   Alert,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -36,7 +36,11 @@ export default function CreateInspectionScreen() {
   const [observaciones, setObservaciones] = useState("");
 
   if (!equipment) {
-    return <Text>Equipo no encontrado</Text>;
+    return (
+      <ScreenScrollView style={styles.container}>
+        <Text>Equipo no encontrado</Text>
+      </ScreenScrollView>
+    );
   }
 
   const toggleItem = (id: string) => {
@@ -74,10 +78,10 @@ export default function CreateInspectionScreen() {
   };
 
   return (
-    <ScrollView
-  style={styles.container}
-  contentContainerStyle={{ paddingBottom: 80 }}
->
+    <ScreenScrollView
+      style={styles.container}
+      contentContainerStyle={{ paddingBottom: 80 }}
+    >
       <Text style={styles.title}>Nueva inspección</Text>
 
       <Text style={styles.name}>{equipment.nombre}</Text>
@@ -108,7 +112,7 @@ export default function CreateInspectionScreen() {
         title="Guardar inspección"
         onPress={guardarInspeccion}
       />
-    </ScrollView>
+    </ScreenScrollView>
   );
 }
 

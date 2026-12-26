@@ -1,3 +1,4 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useState } from "react";
@@ -36,7 +37,12 @@ useFocusEffect(
 );
 
   return (
-    <View style={styles.container}>
+    <ScreenScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      androidContentStyle={{ paddingTop: 20 }}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>Configuración</Text>
 
       <Text style={styles.section}>Cuenta</Text>
@@ -111,17 +117,21 @@ useFocusEffect(
 
         <Text style={styles.logoutText}>Cerrar sesión</Text>
       </Pressable>
-    </View>
+    </ScreenScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-  flex: 1,
-  backgroundColor: "#F5F7FA",
-  paddingHorizontal: 20,
-  paddingTop: 30,
-},
+    flex: 1,
+    backgroundColor: "#F5F7FA",
+  },
+  content: {
+    flexGrow: 1,
+    paddingHorizontal: 20,
+    paddingTop: 30,
+    paddingBottom: 20,
+  },
 
   title: {
   fontSize: 32,

@@ -1,3 +1,4 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
@@ -50,7 +51,12 @@ export default function ChangePasswordScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <ScreenScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      androidContentStyle={{ paddingTop: 20 }}
+      keyboardShouldPersistTaps="handled"
+    >
 
       <Text style={styles.title}>Cambiar contraseña</Text>
 
@@ -96,7 +102,7 @@ export default function ChangePasswordScreen() {
         </Text>
       </Pressable>
 
-    </View>
+    </ScreenScrollView>
   );
 }
 
@@ -104,6 +110,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F5F7FA",
+  },
+  content: {
+    flexGrow: 1,
     padding: 20,
     paddingTop: 40,
   },

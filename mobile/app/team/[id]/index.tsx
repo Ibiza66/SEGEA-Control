@@ -1,4 +1,5 @@
-import { Alert, Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
+import { Alert, Image, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 
@@ -44,7 +45,7 @@ const eliminarConfirmado = async () => {
 };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScreenScrollView contentContainerStyle={styles.container}>
       {member.foto ? (
         <Image source={{ uri: member.foto }} style={styles.photo} />
       ) : (
@@ -78,7 +79,7 @@ const eliminarConfirmado = async () => {
         title="Eliminar"
         onPress={eliminar}
       />
-    </ScrollView>
+    </ScreenScrollView>
   );
 }
 

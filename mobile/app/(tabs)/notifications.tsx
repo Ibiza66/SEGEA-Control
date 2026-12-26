@@ -1,7 +1,7 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 
 import { useCallback, useState } from "react";
 import {
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -119,7 +119,8 @@ export default function NotificationsTab() {
 
   return (
     <GradientBackground>
-      <ScrollView
+      <ScreenScrollView
+        androidContentStyle={{ paddingTop: Theme.spacing.md }}
         style={styles.container}
         contentContainerStyle={[
           styles.content,
@@ -358,7 +359,7 @@ export default function NotificationsTab() {
             )}
           </>
         )}
-      </ScrollView>
+      </ScreenScrollView>
     </GradientBackground>
   );
 }

@@ -1,9 +1,10 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { router } from "expo-router";
 import { useCallback, useState } from "react";
 import {
-  Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +19,7 @@ import { Member } from "../../src/types/Member";
 import { getMembers } from "../../src/services/member.service";
 
 export default function TeamScreen() {
+  const { top } = useSafeAreaInsets();
   const [members, setMembers] = useState<Member[]>([]);
   const [search, setSearch] = useState("");
 
@@ -37,7 +39,7 @@ export default function TeamScreen() {
   });
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, Platform.OS === "android" && { paddingTop: top + 20 }]}>
       <Text style={styles.title}>Equipo</Text>
 
       <AppInput
@@ -86,7 +88,8 @@ const styles = StyleSheet.create({
   },
 
   list: {
-    paddingBottom: 150,
+    // La barra ya ocupa su fila. Reservar solo el botón flotante y su separación.
+    paddingBottom: Platform.OS === "android" ? 65 + 30 : 150,
   },
 
   fab: {

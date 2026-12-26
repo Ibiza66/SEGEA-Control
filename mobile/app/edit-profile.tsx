@@ -1,7 +1,7 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
-  View,
   Text,
   TextInput,
   StyleSheet,
@@ -41,7 +41,12 @@ export default function EditProfile() {
   }
 
   return (
-    <View style={styles.container}>
+    <ScreenScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      androidContentStyle={{ paddingTop: 20 }}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>Editar perfil</Text>
 
       <Text style={styles.label}>Nombre</Text>
@@ -78,7 +83,7 @@ export default function EditProfile() {
           Guardar cambios
         </Text>
       </Pressable>
-    </View>
+    </ScreenScrollView>
   );
 }
 
@@ -86,6 +91,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F5F7FA",
+  },
+  content: {
+    flexGrow: 1,
     padding: 20,
     paddingTop: 50,
   },

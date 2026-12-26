@@ -1,10 +1,10 @@
+import ScreenScrollView from "@/src/components/layout/ScreenScrollView";
 import { useCallback, useRef, useState } from "react";
 import {
   Alert,
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -188,7 +188,8 @@ export default function ProfileTab() {
 
   return (
     <GradientBackground>
-      <ScrollView
+      <ScreenScrollView
+        androidContentStyle={{ paddingTop: 20, paddingBottom: Theme.spacing.lg }}
         style={styles.container}
         contentContainerStyle={[
           styles.content,
@@ -352,7 +353,7 @@ export default function ProfileTab() {
         <Text style={styles.footer}>
           SEGEA Control
         </Text>
-      </ScrollView>
+      </ScreenScrollView>
     </GradientBackground>
   );
 }

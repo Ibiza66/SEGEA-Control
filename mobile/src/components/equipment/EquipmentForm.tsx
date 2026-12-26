@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useState } from "react";
 import {
@@ -28,6 +29,7 @@ type EquipmentFormProps = {
 };
 
 export default function EquipmentForm({ mode, equipment }: EquipmentFormProps) {
+  const { top } = useSafeAreaInsets();
   const [codigo, setCodigo] = useState(equipment?.codigo ?? "");
 const [nombre, setNombre] = useState(equipment?.nombre ?? "");
 const [categoria, setCategoria] = useState(equipment?.categoria ?? "");
@@ -142,7 +144,7 @@ const [nfcId] = useState(
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1 }}
+      style={{ flex: 1, paddingTop: Platform.OS === "android" ? top : 0 }}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
@@ -313,7 +315,7 @@ const styles = StyleSheet.create({
 
   content: {
     padding: 20,
-    paddingTop: 30,
+    paddingTop: Platform.OS === "android" ? 20 : 30,
     paddingBottom: 60,
   },
 
