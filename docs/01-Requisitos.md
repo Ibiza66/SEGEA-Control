@@ -29,7 +29,23 @@ La frecuencia diaria y la sustitución completa del papel son objetivos original
 
 Se deben distinguir el estado administrativo del vehículo, la vigencia documental, la evaluación automática del checklist, la aptitud operacional y el estado de revisión humana. Guardar el checklist o tener la revisión técnica vigente no acredita por sí solo la aptitud. Una revisión humana pendiente tampoco implica por sí sola que esté prohibido continuar.
 
-SEGEA aún debe confirmar la clasificación definitiva de elementos críticos, el tratamiento de la revisión técnica vencida y las acciones posteriores a un rechazo humano.
+Las [reglas empresariales de SEGEA](Reglas-Empresariales-SEGEA.md) consolidan los criterios internos confirmados y las decisiones aún abiertas. Su integración sigue pendiente.
+
+- **F05.** Para nuevos vencimientos mensuales, la revisión técnica rige hasta fin de mes. Conservar la precisión y evidencia histórica. Advertir con antelación y facilitar la comunicación con jefatura. El vencimiento exige rechazo automático y correo a la administradora de contrato.
+- **F06.** Cada vehículo requiere programación preventiva por kilometraje, aviso desde 600 km antes, tolerancia condicionada hasta 500 km de exceso y certificado de taller. Las correctivas son independientes.
+- **F07.** Aplicar las diez causas de rechazo documentadas, incluido superar los 500 km de exceso. El trabajador debe informar inmediatamente y seleccionar otro vehículo adecuado. Una aprobación humana no puede anular un incumplimiento crítico.
+
+El tratamiento de documentación desconocida y las acciones posteriores a un rechazo humano siguen pendientes. Los formularios recibidos son antecedentes para evaluar el alcance futuro. Se mantienen los 13 puntos actuales.
+
+## Desplazamiento automático del checklist
+
+**Requisito de experiencia de usuario aprobado por Constanza Alegría Ulloa.** Implementación pendiente junto con la ampliación del checklist.
+
+- Al seleccionar una respuesta, desplazar suavemente la vista hasta el siguiente ítem sin responder. Si faltan observaciones, fotografías u otros campos obligatorios del ítem actual, mantenerlo visible y posponer el avance automático hasta completarlos.
+- Permitir siempre el desplazamiento manual y la revisión y corrección de respuestas anteriores. Actualizar la barra de progreso dinámica al completar o corregir un ítem.
+- Ofrecer retroalimentación háptica suave cuando esté disponible. El avance debe funcionar también sin ella.
+- No omitir preguntas obligatorias. Al terminar, permitir revisar las respuestas y exigir una acción explícita para enviar la inspección.
+- Mantener la compatibilidad con futuros checklists configurables de vehículos y equipos.
 
 ## Permisos efectivos en el móvil
 

@@ -20,17 +20,26 @@ La [auditoría reflejada en el README](../README.md) describe el código. Las va
 
 El [requisito de salida a terreno](01-Requisitos.md#decisión-funcional-confirmada-sobre-la-salida-a-terreno) queda pendiente de integración. El trabajador completará el checklist antes de iniciar actividades. La evaluación automática deberá impedir la autorización ante fallas críticas y permitir continuar sin esperar al inspector cuando se cumplan todos los requisitos operacionales.
 
-Mantener independientes el estado administrativo, la vigencia documental, el resultado automático del checklist, la aptitud operacional y la revisión humana. El primer bloque de F05 se limita al cálculo documental y sus pruebas. Quedan por confirmar la clasificación crítica definitiva, el efecto de una revisión técnica vencida y las medidas posteriores al rechazo humano.
+Mantener independientes el estado administrativo, la vigencia documental, el resultado automático del checklist, la aptitud operacional y la revisión humana. El componente documental anterior de F05 fue validado. Las [reglas empresariales de SEGEA](Reglas-Empresariales-SEGEA.md) definen el alcance adicional de F05, F06 y F07. Las decisiones abiertas y las propuestas de arquitectura se mantienen separadas de la implementación.
+
+## Ampliación del checklist
+
+Implementar el [desplazamiento automático aprobado por Constanza](01-Requisitos.md#desplazamiento-automático-del-checklist) junto con la ampliación del formulario. La validación posterior en Android queda pendiente.
+
+- Comprobar la fluidez del avance al siguiente ítem sin responder, el desplazamiento manual y la corrección de respuestas anteriores con actualización de la barra de progreso.
+- Abrir el teclado y verificar que los campos obligatorios sigan visibles. Probar que una observación o fotografía obligatoria pendiente impida el avance automático.
+- Revisar el orden del foco con lector de pantalla, la legibilidad con texto ampliado y el funcionamiento con y sin respuesta háptica.
+- Comprobar que ninguna pregunta obligatoria se omita y que la última respuesta no envíe la inspección.
 
 ## Hallazgos abiertos de Android
 
-Todos los hallazgos siguen pendientes. La última columna propone comprobaciones para documentar su resolución en una sesión posterior.
+M5.7.6.6.7.4 permanece abierta. F09.7 está técnicamente aprobada. F08 y F09 conservan la validación física agrupada pendiente. La última columna propone comprobaciones futuras.
 
 | ID | Trabajo pendiente | Qué comprobar |
 | --- | --- | --- |
-| F05 | Incorporar la revisión técnica vencida a la evaluación de aptitud operacional del vehículo. | Comparar vehículos con revisión vigente y vencida. Documentar la regla aplicable antes de atribuir aptitud. |
-| F06 | Gestionar vehículos sin programación de mantenciones configurada. | Distinguir la falta de configuración del estado de una mantención programada. Revisar mensajes, alertas y tareas. |
-| F07 | Revisar por qué 13 respuestas en buen estado pueden producir «Por evaluar». | Contrastar el caso sin incidencias con observaciones y fallas críticas. Validar las reglas de seguridad antes de aplicar la autorización operacional automática, independiente de la revisión humana posterior. |
+| F05 | Incorporar vencimientos mensuales, aviso anticipado, rechazo y correo por vencimiento. | Probar fin de mes, día siguiente y febrero bisiesto. Verificar que se conserve la evidencia diaria anterior. |
+| F06 | F06.1 auditada. F06.2 pendiente de implementación. Exigir programación por kilometraje y distinguir vehículos sin configurar. | Verificar aviso a 600 km, tolerancia condicionada a 500 km de exceso y rechazo a 501 km. Revisar certificados y separación de correctivas. Confirmar la base del próximo intervalo. |
+| F07 | Integrar las diez causas confirmadas y revisar el resultado «Por evaluar» con 13 respuestas favorables. | Contrastar cada causa con un caso que cumpla todos los requisitos. Verificar que la aprobación humana no anule un incumplimiento crítico. |
 | F08 | Corregir fechas ISO visibles directamente en la pantalla de reportes. | Contrastar la fecha mostrada con el dato guardado y revisar el resultado en Android. |
 | F09 | Identificar mejor los vehículos en los reportes autorizados. | Verificar los cuatro alcances sin revelar inventarios restringidos. El inventario general sigue reservado al administrador. |
 | F10 | Revisar superposiciones y áreas seguras en Android. | Comprobar que los controles y textos sean visibles y accesibles junto a las barras del sistema. |

@@ -8,6 +8,16 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## Incorporación documental de SEGEA desde `3073a0a`
+
+**Estado vigente.** Las [reglas empresariales consolidadas](docs/Reglas-Empresariales-SEGEA.md) actualizan los pendientes de confirmación de las entradas históricas. Se recibieron respuestas y antecedentes de cinco formularios revisados en ChatGPT. Este bloque utilizó el resumen proporcionado, sin acceso directo a las planillas ni incorporación de originales al repositorio.
+
+F05 conserva la validación documental previa. Quedan por integrar vencimientos mensuales, avisos, correo y rechazo. F06.1 sigue auditada y F06.2 cuenta con criterios de kilometraje confirmados, salvo la base del próximo intervalo. F07 registra diez causas de rechazo. Los requisitos, la arquitectura y el roadmap distinguen estas decisiones de las propuestas y del código actual. Los 13 puntos y las reglas provisionales continúan intactos.
+
+**Experiencia de usuario.** Constanza aprobó el [desplazamiento automático del checklist](docs/01-Requisitos.md#desplazamiento-automático-del-checklist), la corrección manual, la barra de progreso y la respuesta háptica cuando esté disponible. La implementación queda pendiente junto con la ampliación del checklist. El [plan de validación Android](docs/06-Roadmap.md#ampliación-del-checklist) incluye campos obligatorios, teclado, accesibilidad y envío explícito.
+
+**Comprobaciones.** Se conservan los resultados anteriores de TypeScript sin emisión y 421 casos automatizados aprobados en America/Santiago sobre la implementación existente. No validan las nuevas reglas ni el desplazamiento propuesto. La revisión final cubrió los enlaces y el diff documental. Sin pruebas físicas. F09.7 técnicamente aprobada, F09 integral y M5.7.6.6.7.4 abiertos hasta la validación física agrupada. F10 sin iniciar.
+
 ## F09 · Identificación vehicular en Reportes y PDF
 
 **F09.1 auditada y aprobada.** Base `0cb20852ee6c2c4220551ed3674bd85c03d1e161`. La pantalla muestra el identificador interno. El PDF general consulta la ficha actual, incluso para inspecciones migradas. La inspección no acredita patente, marca ni modelo originales. Se aprobó la estrategia híbrida para distinguir evidencia capturada y ficha actual autorizada sin reconstruir el pasado.
@@ -97,9 +107,9 @@ La identificación está implementada desde la captura directa hasta las filas p
 
 **Continuidad de sesión corregida.** Comparar solo usuario y rol permitía reanudar una exportación anterior tras reingresar con la misma cuenta. `generateReportPDF` conserva los permisos y comprueba la sesión original mediante `captureSessionCheck()` desde el inicio hasta la entrega. Se cancela antes de compartir y se intenta limpiar el temporal si ya se imprimió. Una entrega iniciada no se revoca. P22 y P23 verifican también el reintento autorizado. La [matriz agrupada](docs/Validacion-F09.md) conserva el escenario I para Android. Sin pruebas físicas. F09.7 técnicamente aprobada tras repetir la regresión completa. F09 integral y M5.7.6.6.7.4 siguen abiertos. F10 no iniciada. F05 integral, F06.2 y F07 quedan para revisión empresarial en un bloque independiente.
 
-### Formatos de checklist de SEGEA pendientes de confirmación
+### Antecedente de F09.7 sobre formatos de checklist
 
-SEGEA utiliza checklists en papel. Falta comprobar con los documentos originales si los formatos varían por sector, proyecto, cliente o tipo de activo. Queda pendiente revisar los checklists originales de vehículos y equipos, ejemplos completados, la correspondencia de formatos con sectores o proyectos, los ítems obligatorios, los criterios de criticidad, las condiciones de bloqueo operacional y los requisitos específicos de clientes.
+En F09.7 se solicitó información sobre los checklists en papel, ejemplos completados, formatos por contexto, ítems obligatorios, criticidad, bloqueos y requisitos de clientes. La [fuente consolidada](docs/Reglas-Empresariales-SEGEA.md) registra las respuestas posteriores y las preguntas abiertas.
 
 **Propuesta arquitectónica pendiente de evaluación empresarial.** Considerar formatos configurables, asignables por contexto y versionados, que conserven para cada inspección los ítems y las reglas vigentes al realizarla. La empresa aún debe confirmar la necesidad. Los 13 ítems vehiculares y sus reglas provisionales permanecen intactos.
 
@@ -146,7 +156,7 @@ Durante cada bloque se ejecutan las comprobaciones automatizadas y se anotan los
 
 Antes de iniciar actividades, el trabajador debe completar el checklist. La aplicación deberá evaluar automáticamente los requisitos operacionales, impedir la autorización ante una falla crítica y permitir continuar cuando se cumplan todos los requisitos sin esperar la revisión del inspector.
 
-La decisión distingue estado administrativo, vigencia documental, evaluación automática del checklist, aptitud operacional y revisión humana. La autorización sigue pendiente de implementación. SEGEA debe confirmar la clasificación crítica definitiva, el efecto de la revisión técnica vencida y las acciones posteriores a un rechazo humano.
+La decisión distingue estado administrativo, vigencia documental, evaluación automática del checklist, aptitud operacional y revisión humana. La autorización sigue pendiente de implementación. SEGEA confirmó posteriormente el rechazo por revisión técnica vencida y otras causas críticas. Las acciones posteriores a un rechazo humano siguen abiertas.
 
 ### F05 · Validación física en Android · 25 de diciembre de 2026
 

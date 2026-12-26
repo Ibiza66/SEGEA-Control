@@ -69,6 +69,16 @@ La identidad persistida se valida antes de proyectarla. Si está presente se exc
 
 Se comprueban usuario, rol y continuidad de sesión tras las esperas y antes de entregar el reporte. Un error de lectura o un ID de inspección duplicado invalida la carga. No hay caché de identidades ni escritura de estas proyecciones. Las colecciones se leen por separado, sin una transacción conjunta. AsyncStorage permite leer la colección completa dentro del proceso. El filtrado de la aplicación no proporciona las garantías de un backend autenticado ni certifica la procedencia de registros locales alterados.
 
+## Impacto de las reglas empresariales pendientes de integración
+
+Las [decisiones de SEGEA](Reglas-Empresariales-SEGEA.md) requieren distinguir el vencimiento mensual de F05 de los datos diarios originales. Una lectura histórica debe conservar la precisión, procedencia y evidencia capturadas. En F06, separar la programación por kilometraje del historial de fechas y de las correctivas. Los avisos actuales por fecha no acreditan el cumplimiento del programa preventivo.
+
+La evaluación automática de F07 debe mantenerse separada de la decisión humana. El rol empresarial de administradora de contrato no implica una nueva asignación de permisos en la aplicación.
+
+El [desplazamiento automático del checklist](01-Requisitos.md#desplazamiento-automático-del-checklist) aprobado por Constanza queda pendiente de implementación. La navegación y el progreso deberán seguir el orden y los campos obligatorios del formulario activo, sin depender de una lista fija de 13 puntos. El avance visual será independiente del envío y de la evaluación operacional.
+
+**Propuestas sin aprobación técnica ni implementación en este bloque.** Evaluar plantillas por contexto con versiones y conservación de preguntas, respuestas y reglas, consolidados mensuales de equipos, un módulo restringido de fatiga y somnolencia y un mecanismo seguro de correo. Los controles diarios informados en las planillas no acreditan una consolidación automática en el móvil.
+
 ## Backend
 
 [server.ts](../backend/src/server.ts) espera la conexión a MongoDB antes de iniciar la escucha. [app.ts](../backend/src/app.ts) configura CORS, JSON, rutas y middleware de errores. Los módulos montados son autenticación, vehículos, inspecciones e ítems de checklist. Los controladores delegan operaciones a servicios y estos utilizan modelos Mongoose.
