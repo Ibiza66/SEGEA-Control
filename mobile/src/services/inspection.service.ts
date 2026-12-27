@@ -1,3 +1,4 @@
+import { santiagoDay } from "./vehicleDocuments";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { inspections } from "../data/inspections";
@@ -144,6 +145,7 @@ function getOriginalInspectionData(
 
     fecha: inspection.fecha,
     evidenciaRevisionTecnica: inspection.evidenciaRevisionTecnica,
+    evidenciaDocumental: inspection.evidenciaDocumental,
     evidenciaTolerancia: inspection.evidenciaTolerancia,
     identidadVehicular: inspection.identidadVehicular,
 
@@ -871,6 +873,7 @@ export function getVisibleInspectionById(
 
   if (
     !inspection ||
+    (inspection.evidenciaDocumental !== undefined && uniquePreventiveIndex(inspections, id) < 0) ||
     !canViewInspection(user, inspection)
   ) {
     return undefined;
@@ -994,16 +997,21 @@ async function captureSubmission(input: Inspection, channel: Channel, verify: ()
   // No mantener la cola de inspecciones mientras se espera a la de vehículos.
   await loadInspections();
   verify();
-  if (getInspectionById(input.id)) {
+  if (uniquePreventiveIndex([...inspections, input], input.id) < 0) {
     throw new Error("Ya existe una inspección con este identificador.");
   }
-  const { objetivoPreventivo, ...evidence } = await captureStoredInspectionEvidence(
+  const { objetivoPreventivo, registro, ...evidence } = await captureStoredInspectionEvidence(
     input.vehicleId, input.kilometrajeActual, verify
   );
   verify();
   const evidenciaTolerancia = captureTolerance(input, objetivoPreventivo, controls);
   return {
     ...input, ...evidence, evidenciaTolerancia,
+    ...(registro && { evidenciaDocumental: {
+      version: 1 as const, inspectionId: input.id, vehicleId: input.vehicleId, registro,
+      fechaEvaluacion: evidence.evidenciaRevisionTecnica.fechaEvaluacion,
+      diaEvaluacion: santiagoDay(evidence.evidenciaRevisionTecnica.fechaEvaluacion),
+    } }),
     ...(evidenciaTolerancia && { kilometrajeProximaMantencion: evidenciaTolerancia.objetivo }),
   };
 }
@@ -1012,7 +1020,7 @@ async function reserve(inspection: Inspection, channel: Channel, verify: () => v
   verify();
   const controls = answers === undefined ? undefined : { ...answers };
   const input = cloneInspection({
-    ...inspection, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined, evidenciaTolerancia: undefined,
+    ...inspection, evidenciaDocumental: undefined, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined, evidenciaTolerancia: undefined,
   });
   verifyInspectionAuthor(input);
   validateInspectionWorkflowInput(input);
@@ -1066,7 +1074,7 @@ async function savePreparedInspection(entry: Preparation, snapshot: Inspection) 
     await restoreInspections();
     verify();
     verifyInspectionAuthor(snapshot);
-    if (preparations.get(snapshot.id) !== entry || getInspectionById(snapshot.id)) {
+    if (preparations.get(snapshot.id) !== entry || uniquePreventiveIndex([...inspections, snapshot], snapshot.id) < 0) {
       release(entry);
       throw new Error("Ya existe una inspección con este identificador.");
     }
@@ -1088,6 +1096,7 @@ export async function persistInitialWorkflow(inspection: Inspection, controls?: 
   const workflow: PendingInspectionWorkflow = {
     version: 1,
     inspection: cloneInspection(snapshot),
+    ...(snapshot.evidenciaDocumental && { registroDocumentalOriginal: JSON.stringify(snapshot.evidenciaDocumental) }),
     ...(snapshot.evidenciaTolerancia && { objetivoTolerancia: snapshot.evidenciaTolerancia.objetivo }),
     etapa: "pendiente",
     fechaInicio: evidence.fechaEvaluacion,
@@ -1100,7 +1109,7 @@ export async function persistInitialWorkflow(inspection: Inspection, controls?: 
   await runExclusive(async () => {
     const pending = await readPendingInspectionWorkflow();
     verify();
-    if (pending || getInspectionById(snapshot.id)) {
+    if (pending || uniquePreventiveIndex([...inspections, snapshot], snapshot.id) < 0) {
       throw new Error("Ya existe una operación pendiente o una inspección con este identificador.");
     }
     await AsyncStorage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(workflow));
@@ -1199,7 +1208,7 @@ export async function persistWorkflowInspection(
     // ========================================
 
     const index = uniquePreventiveIndex(inspections, snapshot.id);
-    if (index < 0 && inspections.some(item => item.id === snapshot.id)) {
+    if (index < 0 && uniquePreventiveIndex([...inspections, snapshot], snapshot.id) < 0) {
       throw new Error("Inspección no autorizada.");
     }
     const existing = inspections[index];
@@ -1285,9 +1294,7 @@ export async function updateInspection(
     await restoreInspections();
     checkSession();
 
-    const index = inspections.findIndex(
-      (item) => item.id === snapshot.id
-    );
+    const index = uniquePreventiveIndex(inspections, snapshot.id);
 
     if (index === -1) {
       throw new Error(

@@ -17,6 +17,7 @@ export interface PendingInspectionWorkflow {
 
   inspection: Inspection;
   objetivoTolerancia?: number;
+  registroDocumentalOriginal?: string;
 
   etapa: InspectionWorkflowStage;
 

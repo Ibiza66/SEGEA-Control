@@ -125,7 +125,7 @@ export async function prepareInspectionWorkflow(
   const controls = answers === undefined ? undefined : { ...answers };
   const verify = captureSessionCheck();
   const snapshot: Inspection = JSON.parse(
-    JSON.stringify({ ...inspection, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined, evidenciaTolerancia: undefined })
+    JSON.stringify({ ...inspection, evidenciaDocumental: undefined, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined, evidenciaTolerancia: undefined })
   );
   verifyInspectionAuthor(snapshot);
 

@@ -1,3 +1,4 @@
+import { sameDocumentInstant, validDocumentLink } from "./vehicleDocuments";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type {
@@ -65,6 +66,16 @@ export function validatePendingWorkflow(
     );
   }
 
+  // Detecta pérdida o sustitución parcial. No autentica el almacenamiento local.
+  if (workflow.registroDocumentalOriginal !== JSON.stringify(workflow.inspection.evidenciaDocumental)) {
+    throw new Error("Cambió la evidencia documental de la operación.");
+  }
+  if (workflow.inspection.evidenciaDocumental !== undefined &&
+      (!validDocumentLink(workflow.inspection) ||
+       !sameDocumentInstant(workflow.inspection.evidenciaDocumental.fechaEvaluacion, workflow.fechaInicio) ||
+       !sameDocumentInstant(workflow.inspection.evidenciaRevisionTecnica?.fechaEvaluacion, workflow.fechaInicio))) {
+    throw new Error("Evidencia documental incompatible con la operación.");
+  }
   validateTolerance(workflow.inspection);
   if (workflow.objetivoTolerancia !== workflow.inspection.evidenciaTolerancia?.objetivo) {
     throw new Error("La evidencia no coincide con el objetivo de tolerancia del marcador.");

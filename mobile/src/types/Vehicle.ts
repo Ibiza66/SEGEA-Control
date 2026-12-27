@@ -5,6 +5,7 @@ export type VehicleStatus =
   | "Fuera de servicio";
 
 export interface Vehicle {
+  documentos?: import("../services/vehicleDocuments").VehicleDocuments;
   // Identificador interno del sistema
   id: string;
 

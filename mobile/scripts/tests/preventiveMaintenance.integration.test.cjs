@@ -296,7 +296,7 @@ function formHarness(vehicle) {
   const mocks = {
     react: { useRef: current => ({ current }), useState(initial) {
       const index = cursor++;
-      if (!(index in states)) states[index] = initial;
+      if (!(index in states)) states[index] = typeof initial === "function" ? initial() : initial;
       return [states[index], value => { states[index] = value; }];
     } },
     "react/jsx-runtime": require("react/jsx-runtime"),
@@ -306,6 +306,8 @@ function formHarness(vehicle) {
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     "@/src/theme/theme": { Theme: { colors: {}, radius: {}, typography: {}, spacing: {} } },
     "../../services/vehicle.service": vehicles,
+    "../../services/vehicleDocuments": require("../../src/services/vehicleDocuments.ts"),
+    "./VehicleDocuments": { DocumentEditor: "DocumentEditor" },
     "../../services/auth.service": require("../../src/services/auth.service.ts"),
     "../../services/technicalInspection.service": require("../../src/services/technicalInspection.service.ts"),
     "../../services/task.service": { syncVehicleMaintenanceTask: async () => {} },

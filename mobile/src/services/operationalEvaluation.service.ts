@@ -1,3 +1,4 @@
+import { storedDocumentEvidence } from "./vehicleDocuments";
 import type { Inspection, TechnicalInspectionEvidence } from "../types/Inspection";
 import { VEHICLE_CHECKLIST_ITEMS, VEHICLE_CHECKLIST_VERSION, isVehicleChecklistCondition } from "../config/vehicleChecklist";
 import { isLegacyInspection } from "../utils/inspectionPermissions";
@@ -10,7 +11,7 @@ import {
 import { getMaintenanceInfo } from "./preventiveMaintenance.service";
 import { validateTolerance } from "./maintenanceTolerance";
 
-// Contrato de entrada para la futura captura, no campos persistidos de Inspection.
+// Las fechas externas solo se admiten en ausencia del nuevo registro histórico.
 // Solo evidencia autorizada del mismo envío. Nunca completar con la ficha actual.
 export type OperationalEvidence = Readonly<{
   inspectionId: string;
@@ -126,8 +127,10 @@ export function evaluateOperationalConditions(row: Inspection, evidence?: Operat
   // Las fechas complementarias tienen su propio día explícito. Solo un día F05
   // verificable permite detectar discrepancias. Ninguna fecha se rellena desde otra fuente.
   const f05 = row.evidenciaRevisionTecnica;
-  const dated = extra && isCivilDate(extra.diaEvaluacion) &&
-    (!coherentDay(f05) || extra.diaEvaluacion === f05?.diaEvaluacion) ? extra : undefined;
+  const docs = row.evidenciaDocumental === undefined ? extra :
+    context ? storedDocumentEvidence(row) : undefined;
+  const dated = docs && isCivilDate(docs.diaEvaluacion) &&
+    (!coherentDay(f05) || docs.diaEvaluacion === f05?.diaEvaluacion) ? docs : undefined;
   const lights = answer(row, "luces");
   const reglas = {
     permisoCirculacion: expiry(dated?.permisoVigenteHasta, dated?.diaEvaluacion),

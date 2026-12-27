@@ -1,3 +1,4 @@
+import { DocumentSummary } from "@/src/components/vehicles/VehicleDocuments";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
@@ -324,6 +325,7 @@ export default function InspectionDetailScreen() {
               {(inspection.fotos ?? []).filter(Boolean).map((foto, index) => <Image key={index} source={{ uri: foto }} style={styles.photo} />)}
             </View>
             <TechnicalInspectionStatus evidence={inspection.evidenciaRevisionTecnica} />
+            <DocumentSummary inspection={inspection} />
             <Text style={styles.sectionTitle}>Resultados del checklist</Text>
             <View style={styles.card}>
               {!checklist.length && <Text style={styles.value}>Sin información del checklist.</Text>}

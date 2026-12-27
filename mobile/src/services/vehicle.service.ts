@@ -1,5 +1,4 @@
-
-
+import { documentFields, validateDocuments } from "./vehicleDocuments";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { vehicles as initialVehicles } from "../data/vehicles";
 import { Vehicle } from "../types/Vehicle";
@@ -114,6 +113,7 @@ function cloneVehicle({
 }: StoredVehicle): Vehicle {
   return {
     ...vehicle,
+    ...(vehicle.documentos !== undefined && { documentos: JSON.parse(JSON.stringify(vehicle.documentos)) }),
 
     revisionTecnica: vehicle.revisionTecnica instanceof Date &&
       Number.isFinite(vehicle.revisionTecnica.getTime())
@@ -254,9 +254,10 @@ export function getVehicleById(
     (item) => String(item.id) === String(id)
   );
 
-  return vehicle
-    ? cloneVehicle(vehicle)
-    : undefined;
+  if (!vehicle) return;
+  const copy = cloneVehicle(vehicle);
+  if (uniquePreventiveIndex(vehicles, id) < 0) delete copy.documentos;
+  return copy;
 }
 
 
@@ -355,6 +356,7 @@ export function captureStoredInspectionEvidence(
     });
     return {
       evidenciaRevisionTecnica, identidadVehicular,
+      registro: unique && uniquePreventiveIndex(vehicles, vehicleId) >= 0 ? documentFields(vehicle.documentos) : undefined,
       objetivoPreventivo: vehicle.kilometrajeProximaMantencion,
     };
   });
@@ -367,6 +369,11 @@ export async function addVehicle(vehicle: Vehicle, selection?: string) {
 
   // Proteger los datos recibidos.
   const snapshot: StoredVehicle = cloneVehicle(vehicle);
+  const verify = captureSessionCheck();
+  if (snapshot.documentos !== undefined) {
+    validateDocuments(snapshot.documentos);
+    snapshot.documentos = documentFields(snapshot.documentos);
+  }
   validatePreventivePlan(snapshot);
   if (selection !== undefined) Object.assign(snapshot, selectedRevision(selection));
 
@@ -374,6 +381,14 @@ export async function addVehicle(vehicle: Vehicle, selection?: string) {
     // Verificar identidad y permisos al ejecutar.
     verifyVehicleAdministratorSession(initialUserId);
 
+    verify();
+    if (snapshot.documentos) {
+      await restoreVehicles(verify);
+      verify();
+    }
+    if (snapshot.documentos && uniquePreventiveIndex([...vehicles, snapshot], snapshot.id) < 0) {
+      throw new Error("Referencia vehicular ambigua.");
+    }
     if (getVehicleById(snapshot.id)) {
       throw new Error(
         "Ya existe un vehículo con este identificador."
@@ -393,6 +408,7 @@ export async function addVehicle(vehicle: Vehicle, selection?: string) {
 
       throw error;
     }
+    if (snapshot.documentos) verify();
   });
 }
 
@@ -401,13 +417,21 @@ export async function addVehicle(vehicle: Vehicle, selection?: string) {
 // Actualizar vehículo
 // Sin una edición explícita se conserva el ciclo que haya al ejecutar en la cola.
 export async function updateVehicle(vehicle: Vehicle, selection?: string,
-  changes?: { original: Vehicle; plan: boolean; fecha: boolean }) {
+  changes?: { original: Vehicle; plan: boolean; fecha: boolean; documentos?: boolean }) {
   // Validar permisos antes de ingresar a la cola.
   const initialUserId =
     requireVehicleAdministrator().id;
 
   // Proteger los datos recibidos.
   const snapshot = cloneVehicle(vehicle);
+  const verify = captureSessionCheck();
+  const editing = changes?.documentos === true;
+  const original = editing ? JSON.stringify(changes.original.documentos) : undefined;
+  if (editing) {
+    if (!snapshot.documentos) throw new Error("Falta el registro documental.");
+    validateDocuments(snapshot.documentos);
+    snapshot.documentos = documentFields(snapshot.documentos);
+  }
   const expected = changes && {
     id: changes.original.id, ...preventivePlan(changes.original),
     ultimaMantencionId: changes.original.ultimaMantencionId,
@@ -418,6 +442,15 @@ export async function updateVehicle(vehicle: Vehicle, selection?: string,
     // Verificar identidad y permisos al ejecutar.
     verifyVehicleAdministratorSession(initialUserId);
 
+    verify();
+    if (editing) {
+      await restoreVehicles(verify);
+      verify();
+      const unique = uniquePreventiveIndex(vehicles, snapshot.id);
+      if (unique < 0 || JSON.stringify(vehicles[unique].documentos) !== original) {
+        throw new Error("Referencia ambigua o documentos modificados. Vuelva a abrir la ficha.");
+      }
+    }
     const index = vehicles.findIndex(
       (v) => v.id === snapshot.id
     );
@@ -449,6 +482,7 @@ export async function updateVehicle(vehicle: Vehicle, selection?: string,
     vehicles[index] = {
       ...previous,
       ...snapshot,
+      documentos: editing ? snapshot.documentos : previous.documentos,
       ...preventivePlan(expected?.plan ? snapshot : previous),
       umbralAlertaMantencionKm: previous.umbralAlertaMantencionKm,
       ultimaMantencionId: previous.ultimaMantencionId,
@@ -489,6 +523,7 @@ export async function updateVehicle(vehicle: Vehicle, selection?: string,
 
       throw error;
     }
+    if (editing) verify();
   });
 }
 

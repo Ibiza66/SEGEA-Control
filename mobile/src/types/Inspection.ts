@@ -132,6 +132,7 @@ export interface Inspection {
   // Fechas
   fecha: string;
   fechaRevision?: string;
+  evidenciaDocumental?: import("../services/vehicleDocuments").DocumentSnapshot;
   evidenciaRevisionTecnica?: TechnicalInspectionEvidence;
   evidenciaTolerancia?: Readonly<ToleranceEvidence>;
 

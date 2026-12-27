@@ -1,3 +1,5 @@
+import { DocumentEditor } from "./VehicleDocuments";
+import { documentFields, validateDocuments } from "../../services/vehicleDocuments";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
 import { useRef, useState } from "react";
@@ -19,7 +21,7 @@ import { router } from "expo-router";
 
 import { addVehicle, updateVehicle, getVehicleById, getMaintenanceInfo,
   PREVENTIVE_NOTICE_KM, REFERENCE_INTERVAL_KM } from "../../services/vehicle.service";
-import { getCurrentUser } from "../../services/auth.service";
+import { captureSessionCheck, getCurrentUser } from "../../services/auth.service";
 import { inspectionMonthInput, lastInspectionDay } from "../../services/technicalInspection.service";
 import TechnicalInspectionStatus from "./TechnicalInspectionStatus";
 import { syncVehicleMaintenanceTask } from "../../services/task.service";
@@ -62,6 +64,8 @@ export default function VehicleForm({
     vehicle?.estado ?? "Activo"
   );
 
+  const [documents, setDocuments] = useState(() => documentFields(vehicle?.documentos));
+  const documentsChanged = JSON.stringify(documents) !== JSON.stringify(documentFields(vehicle?.documentos));
   const [revisionMonth, setRevisionMonth] = useState("");
   const [revisionYear, setRevisionYear] = useState("");
   const selectedRevision = inspectionMonthInput(revisionMonth, revisionYear);
@@ -168,7 +172,16 @@ export default function VehicleForm({
       Alert.alert("Revisión técnica", "Ingrese un mes del 1 al 12 y un año de cuatro dígitos.");
       return;
     }
+    if (documentsChanged) {
+      try {
+        validateDocuments(documents);
+      } catch (error) {
+        Alert.alert("Vencimientos", error instanceof Error ? error.message : "Revise los documentos.");
+        return;
+      }
+    }
     const nuevoVehiculo: Vehicle = {
+      ...(documentsChanged && { documentos: documents }),
       id: vehicle?.id ?? `VH-${Date.now()}`,
       nfcId: vehicle?.nfcId ?? "",
       patente,
@@ -184,16 +197,18 @@ export default function VehicleForm({
       foto,
     };
 
+    const verifySession = captureSessionCheck();
     busy.current = true;
     setSaving(true);
     try {
       if (mode === "create") {
         await addVehicle(nuevoVehiculo, selectedRevision);
       } else {
-        await updateVehicle(nuevoVehiculo, selectedRevision, vehicle && (planChanged || dateChanged)
-          ? { original: vehicle, plan: planChanged, fecha: dateChanged } : undefined);
+        await updateVehicle(nuevoVehiculo, selectedRevision, vehicle && (planChanged || dateChanged || documentsChanged)
+          ? { original: vehicle, plan: planChanged, fecha: dateChanged, documentos: documentsChanged } : undefined);
       }
 
+      verifySession();
       const savedVehicle = getVehicleById(nuevoVehiculo.id);
       try {
         if (!savedVehicle) {
@@ -201,6 +216,7 @@ export default function VehicleForm({
         }
         await syncVehicleMaintenanceTask(savedVehicle);
       } catch (error) {
+        verifySession();
         console.error("Error al sincronizar tarea preventiva:", error);
         Alert.alert(
           "Vehículo guardado",
@@ -210,6 +226,7 @@ export default function VehicleForm({
         return;
       }
 
+      verifySession();
       Alert.alert(
         "Éxito",
         savedVehicle && getMaintenanceInfo(savedVehicle).estado === "Sin configurar"
@@ -229,7 +246,7 @@ export default function VehicleForm({
 
       Alert.alert(
         "Error",
-        error instanceof Error && error.message.startsWith("La programación preventiva cambió")
+        error instanceof Error && /^(La programación preventiva cambió|Referencia ambigua)/.test(error.message)
           ? error.message : "No fue posible guardar el vehículo."
       );
     } finally {
@@ -378,6 +395,10 @@ export default function VehicleForm({
             ]}
           />
 
+          <View style={styles.maintenanceCard}>
+            <Text style={styles.sectionTitle}>Documentos y extintores</Text>
+            <DocumentEditor data={documents} change={setDocuments} />
+          </View>
           {actual && <TechnicalInspectionStatus vehicleId={actual.id} />}
           <Text style={styles.label}>Nuevo vencimiento de revisión técnica</Text>
           <Text style={styles.hint}>

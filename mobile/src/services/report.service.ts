@@ -256,7 +256,10 @@ export async function loadReportSnapshot(): Promise<ReportSnapshot> {
   );
   // El reporte solo entrega la proyección autorizada, nunca el objeto persistente crudo.
   const reportInspections = cloneReportData(inspections);
-  for (const row of reportInspections) delete row.identidadVehicular;
+  for (const row of reportInspections) {
+    delete row.identidadVehicular;
+    delete row.evidenciaDocumental;
+  }
   verify();
 
   return {

@@ -1,3 +1,4 @@
+import { DocumentSummary } from "@/src/components/vehicles/VehicleDocuments";
 import { Ionicons } from "@expo/vector-icons";
 import { formatInspectionDate } from "../../src/utils/dateFormatting";
 import { formatReviewDate } from "../../src/utils/inspectionReviewDate";
@@ -393,6 +394,7 @@ const realizarInspeccion = () => {
           />
 
           <TechnicalInspectionStatus vehicleId={vehicle.id} />
+          <DocumentSummary current={vehicle.documentos} />
         </View>
 
         <Text style={styles.sectionTitle}>Mantención preventiva</Text>
