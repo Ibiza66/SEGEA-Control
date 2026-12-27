@@ -4,14 +4,14 @@ import { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import ScreenContainer from "../../src/components/layout/ScreenContainer";
 import { Theme } from "../../src/theme/theme";
-import { getCurrentUser } from "../../src/services/auth.service";
-import { getMaintenanceById, loadMaintenances } from "../../src/services/maintenance.service";
-import { formatDocumentSize, getMaintenanceDocumentMime, maintenanceDocumentExists, openMaintenancePdf, shareMaintenanceDocument } from "../../src/services/maintenanceDocument.service";
+import { captureSessionCheck, getCurrentUser } from "../../src/services/auth.service";
+import { formatDocumentSize, getMaintenanceDocumentMime, maintenanceDocumentExists, openMaintenancePdf, resolveMaintenanceDocument, shareMaintenanceDocument } from "../../src/services/maintenanceDocument.service";
 import type { MaintenanceDocument, MaintenanceDocumentType } from "../../src/types/Maintenance";
 
 const labels: Record<MaintenanceDocumentType, string> = { certificado: "Certificado de mantención", factura: "Factura", orden_trabajo: "Orden de trabajo", otro: "Otro documento" };
 export default function MaintenanceDocumentScreen() {
   const { id, documentId } = useLocalSearchParams<{ id: string; documentId: string }>();
+  const [vehicleId, setVehicleId] = useState("");
   const [doc, setDoc] = useState<MaintenanceDocument | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -26,29 +26,32 @@ export default function MaintenanceDocumentScreen() {
     async function load() {
       try {
         if (!allowed || !id || !documentId) return;
-        await loadMaintenances();
-        const current = getCurrentUser();
-        if (active && current?.activo && current.rol === "administrador") {
-          setDoc(getMaintenanceById(id)?.documentos.find(item => item.id === documentId) ?? null);
+        const verify = captureSessionCheck();
+        const resolved = await resolveMaintenanceDocument(id, documentId);
+        verify();
+        if (active) {
+          setVehicleId(resolved.vehicleId);
+          setDoc(resolved.document);
         }
-      } catch (e) { console.error(e); if (active) setError("No se pudo cargar el documento."); }
+      } catch { if (active) setError("No se pudo verificar el documento de esta mantención."); }
       finally { if (active) setLoading(false); }
     }
     void load();
-    return () => { active = false; };
+    return () => { active = false; setDoc(null); };
   }, [id, documentId, allowed]));
-  const available = !!doc && maintenanceDocumentExists(doc);
+  const available = !!doc && doc.id === documentId && maintenanceDocumentExists(doc, vehicleId, id);
   const mime = doc ? getMaintenanceDocumentMime(doc) : "";
   const isImage = mime === "image/jpeg" || mime === "image/png";
   async function perform(action: "open" | "share") {
-    if (!doc || busyRef.current) return;
+    if (!available || !doc || busyRef.current) return;
     busyRef.current = true; setBusy(true);
     try {
-      if (action === "open") await openMaintenancePdf(doc);
-      else await shareMaintenanceDocument(doc);
-    } catch (e) {
-      console.error(e);
-      Alert.alert("No se pudo acceder al documento", action === "open" ? "Comprueba que el archivo esté disponible y que tengas un visor PDF instalado. También puedes intentar compartirlo." : e instanceof Error ? e.message : "No se pudo compartir el archivo.");
+      if (action === "open") await openMaintenancePdf(doc, vehicleId, id);
+      else await shareMaintenanceDocument(doc, vehicleId, id);
+    } catch {
+      setDoc(null);
+      setError("Vuelve a consultar la mantención para verificar el documento.");
+      Alert.alert("Operación sin confirmar", "Comprueba el documento y la sesión. Si ya se abrió el visor o el menú de compartir, verifica el resultado antes de reintentar.");
     } finally { busyRef.current = false; setBusy(false); }
   }
   return <ScreenContainer>

@@ -5,8 +5,9 @@ import { Task, TaskPriority, TaskHistory, TaskAction } from "../types/Task";
 import { Vehicle } from "../types/Vehicle";
 import { loadVehicles, getVehicleById, loadPreventiveVehicle } from "./vehicle.service";
 import { getPreventiveNotice, uniquePreventiveIndex } from "./preventiveMaintenance.service";
-import { loadMaintenances, getMaintenanceById } from "./maintenance.service";
-import { maintenanceDocumentExists } from "./maintenanceDocument.service";
+import { assertPendingRecord, loadMaintenances, getMaintenanceById } from "./maintenance.service";
+import type { Maintenance } from "../types/Maintenance";
+import { validateDocuments } from "./maintenanceDocument.service";
 import { loadMembers, getMemberById } from "./member.service";
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 import { assertCurrentWorkflow, readPendingInspectionWorkflow } from "./inspectionWorkflowStorage.service";
@@ -154,8 +155,8 @@ async function restoreTasks(initialize = true) {
   }
 }
 
-export async function loadTasks() {
-  await runExclusive(restoreTasks);
+export async function loadTasks(initialize = true) {
+  await runExclusive(() => restoreTasks(initialize));
 }
 
 export function getTasks() {
@@ -1245,25 +1246,29 @@ export async function addTaskObservation(
 
 // Cierre de una tarea mediante una mantención persistida.
 export async function completeMaintenanceTask(
-  taskId: string,
-  maintenanceId: string
-): Promise<Task> {
-  return runExclusive(async () => {
+  expected: Maintenance, checkPending: () => Promise<void>
+): Promise<void> {
+  const verify = captureSessionCheck();
+  const taskId = expected.taskId!;
+  const maintenanceId = expected.id;
+  await runExclusive(async () => {
+    verify();
     requireAdministrator();
-    await restoreTasks();
+    const records = await restoreTasks(false);
+    verify();
     await loadMaintenances();
-    await loadVehicles();
+    verify();
     const user = requireAdministrator();
 
-    const index = tasks.findIndex(task => task.id === taskId);
-    if (index === -1) throw new Error("Tarea no encontrada.");
+    const index = uniquePreventiveIndex(tasks, taskId);
+    if (index < 0) throw new Error("Tarea no encontrada o ambigua.");
     const task = tasks[index];
     if (!isMaintenanceTask(task)) {
       throw new Error("La tarea no corresponde a una mantención.");
     }
 
     const maintenance = getMaintenanceById(maintenanceId);
-    if (!maintenance || maintenance.taskId !== task.id ||
+    if (!maintenance || JSON.stringify(maintenance) !== JSON.stringify(expected) || maintenance.taskId !== task.id ||
         !task.vehicleId || maintenance.vehicleId !== task.vehicleId) {
       throw new Error("No existe una mantención registrada para esta tarea y vehículo.");
     }
@@ -1279,7 +1284,7 @@ if (maintenance.inspectionId !== task.inspectionId) {
   );
 }
     if (task.estado === "completada") {
-      if (task.mantencionId === maintenanceId) return task;
+      if (task.mantencionId === maintenanceId) return;
       throw new Error("La tarea ya fue completada con otro registro.");
     }
     if (task.estado !== "en_proceso" || !task.responsableId) {
@@ -1288,32 +1293,21 @@ if (maintenance.inspectionId !== task.inspectionId) {
     if (maintenance.responsableId !== task.responsableId) {
       throw new Error("El responsable de la tarea cambió durante el registro.");
     }
-    if (maintenance.documentos.some(doc => !maintenanceDocumentExists(doc))) {
-      throw new Error("Faltan documentos de la mantención en el almacenamiento local.");
+    if (task.mantencionId || (maintenance.tipo === "preventiva" &&
+        ((task.origen === "automatica" || task.kilometrajeObjetivo !== undefined) &&
+          task.kilometrajeObjetivo !== maintenance.kilometrajeProximaMantencionAnterior))) {
+      throw new Error("La tarea ya está vinculada o corresponde a otro ciclo.");
     }
-    const vehicle = getVehicleById(task.vehicleId);
-    if (!vehicle) throw new Error("Vehículo no encontrado.");
-    // Comprobar que el kilometraje de la reparación
-// ya esté reflejado en el vehículo.
-if (
-  maintenance.tipo === "correctiva" &&
-  (
-    !Number.isSafeInteger(vehicle.kilometraje) ||
-    vehicle.kilometraje < maintenance.kilometrajeMantencion
-  )
-) {
-  throw new Error(
-    "El kilometraje del vehículo todavía no se ha actualizado."
-  );
-}
-    if (maintenance.tipo === "preventiva" && (
-      vehicle.ultimaMantencionId !== maintenance.id ||
-      vehicle.kilometrajeUltimaMantencion !== maintenance.kilometrajeMantencion ||
-      vehicle.kilometrajeProximaMantencion !== maintenance.kilometrajeProximaMantencion
-    )) {
-      throw new Error("El ciclo de mantención del vehículo todavía no se ha actualizado.");
+    await assertPendingRecord(maintenance);
+    verify();
+    const current = await AsyncStorage.getItem(STORAGE_KEY);
+    verify();
+    if (!current || JSON.stringify(JSON.parse(current)) !== JSON.stringify(records)) {
+      throw new Error("Las tareas cambiaron durante el cierre.");
     }
-
+    await checkPending();
+    verify();
+    validateDocuments(maintenance);
     const now = new Date().toISOString();
     const userName = `${user.nombre} ${user.apellido}`.trim();
     const history = createHistory(
@@ -1321,7 +1315,7 @@ if (
       `Mantención registrada: ${maintenance.id}. Taller: ${maintenance.taller}. Kilometraje: ${maintenance.kilometrajeMantencion.toLocaleString("es-CL")} km.`,
       user.id, userName, task.estado, "completada"
     );
-    return persistTask(index, {
+    const closed: Task = {
       ...task,
       estado: "completada",
       mantencionId: maintenance.id,
@@ -1331,6 +1325,11 @@ if (
       completadoPorNombre: userName,
       observacionesCierre: maintenance.observaciones,
       historial: [...(task.historial ?? []), history],
-    });
+    };
+    records[index] = closed;
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+    tasks[index] = closed;
+    verify();
   });
+  verify();
 }

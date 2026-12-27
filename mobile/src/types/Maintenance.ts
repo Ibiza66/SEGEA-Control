@@ -17,6 +17,7 @@ export interface MaintenanceDocument {
   mimeType?: string;
   tamanoBytes?: number;
   fechaCarga: string;
+  cargadoPorId?: string;
 }
 
 export interface Maintenance {

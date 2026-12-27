@@ -1,12 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import ScreenContainer from "../../src/components/layout/ScreenContainer";
 import { Theme } from "../../src/theme/theme";
-import { getCurrentUser } from "../../src/services/auth.service";
-import { getMaintenanceById, loadMaintenances } from "../../src/services/maintenance.service";
-import { maintenanceDocumentExists, formatDocumentSize } from "../../src/services/maintenanceDocument.service";
+import { captureSessionCheck, getCurrentUser } from "../../src/services/auth.service";
+import { getPendingMaintenance } from "../../src/services/maintenanceWorkflow.service";
+import { appendCertificate, getMaintenanceById, loadMaintenances } from "../../src/services/maintenance.service";
+import { certificateStatus, pickMaintenanceDocument, maintenanceDocumentExists, formatDocumentSize } from "../../src/services/maintenanceDocument.service";
 import type { Maintenance, MaintenanceDocumentType } from "../../src/types/Maintenance";
 
 const documentLabels: Record<MaintenanceDocumentType, string> = {
@@ -32,6 +33,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function MaintenanceDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [record, setRecord] = useState<Maintenance | null>(null);
+  const [attaching, setAttaching] = useState(false);
+  const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const user = getCurrentUser();
@@ -44,7 +47,12 @@ export default function MaintenanceDetailsScreen() {
     async function load() {
       try {
         if (!allowed || !id) return;
+        const verify = captureSessionCheck();
         await loadMaintenances();
+        verify();
+        const unfinished = await getPendingMaintenance();
+        verify();
+        if (active) setPending(unfinished?.id === id);
         const current = getCurrentUser();
         if (active && current?.activo && current.rol === "administrador") setRecord(getMaintenanceById(id) ?? null);
       } catch (e) {
@@ -57,12 +65,29 @@ export default function MaintenanceDetailsScreen() {
     void load();
     return () => { active = false; };
   }, [id, allowed]));
+  async function attach() {
+    if (!allowed || attaching || !record || record.id !== id) return;
+    const verify = captureSessionCheck();
+    setAttaching(true);
+    try {
+      const doc = await pickMaintenanceDocument(record.vehicleId, id, "certificado");
+      verify();
+      if (!doc) return;
+      const updated = await appendCertificate(record, doc);
+      verify();
+      setRecord(updated);
+    } catch {
+      Alert.alert("Certificado sin confirmar", "Vuelve a consultar la mantención antes de reintentar.");
+    } finally {
+      setAttaching(false);
+    }
+  }
   return <ScreenContainer>
     <Pressable accessibilityRole="button" style={styles.back} onPress={() => router.canGoBack() ? router.back() : router.replace("/vehicles")}>
       <Ionicons name="arrow-back" size={22} color={Theme.colors.primary}/><Text style={styles.backText}>Volver</Text>
     </Pressable>
     <Text style={styles.title}>Detalle de mantención</Text>
-    {!allowed ? <Text style={styles.value}>No tienes permisos para consultar esta mantención.</Text> : loading ? <ActivityIndicator color={Theme.colors.primary}/> : error ? <Text style={styles.value}>No se pudo cargar la mantención.</Text> : !record ? <Text style={styles.value}>Mantención no encontrada.</Text> : <>
+    {!allowed ? <Text style={styles.value}>No tienes permisos para consultar esta mantención.</Text> : loading ? <ActivityIndicator color={Theme.colors.primary}/> : error ? <Text style={styles.value}>No se pudo cargar la mantención.</Text> : !record || record.id !== id ? <Text style={styles.value}>Mantención no encontrada.</Text> : <>
       <View style={styles.card}>
         <View style={styles.row}><Ionicons
   name={
@@ -107,8 +132,15 @@ export default function MaintenanceDetailsScreen() {
         <Field label="Costo de mantención" value={typeof record.costo === "number" ? record.costo.toLocaleString("es-CL", { style: "currency", currency: "CLP" }) : undefined}/><Field label="Número de factura" value={record.numeroFactura}/>
       </Section>
       <Section title="Documentos adjuntos">
+        <Text style={styles.value}>{certificateStatus(record)}</Text>
+        {pending && <Text style={styles.value}>Cierre pendiente. Recupera el registro desde Tareas.</Text>}
+        {!pending && certificateStatus(record) !== "Certificado adjunto" && (
+          <Pressable style={styles.document} accessibilityRole="button" disabled={attaching} onPress={attach}>
+            <Text style={styles.value}>{attaching ? "Guardando…" : "Adjuntar certificado del taller"}</Text>
+          </Pressable>
+        )}
         {record.documentos.length === 0 ? <Text style={styles.value}>Sin documentos adjuntos.</Text> : record.documentos.map(doc => {
-          const available = maintenanceDocumentExists(doc);
+          const available = maintenanceDocumentExists(doc, record.vehicleId, record.id);
           return <Pressable key={doc.id} style={styles.document} accessibilityRole="button" accessibilityState={{ disabled: !available }} disabled={!available} onPress={() => router.push({ pathname: "/maintenance/document", params: { id: record.id, documentId: doc.id } })}>
             <Ionicons name="document-text-outline" size={25} color={Theme.colors.primary}/>
             <View style={styles.flex}>

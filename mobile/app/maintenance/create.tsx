@@ -26,7 +26,7 @@ import {
 } from "../../src/services/task.service";
 
 import {
-  getCurrentUser,
+  captureSessionCheck, getCurrentUser,
 } from "../../src/services/auth.service";
 
 import {
@@ -226,6 +226,7 @@ export default function CreateMaintenanceScreen() {
     : undefined;
 
   const user = getCurrentUser();
+  const [verifyForm] = useState(() => captureSessionCheck());
 
   const tipo: MaintenanceType =
     task?.categoria === "mantencion_correctiva"
@@ -307,8 +308,6 @@ const [trabajos, setTrabajos] = useState("");
   const busy = saving || pickingDocument || checkingPending;
   const locked = busy || !!pending || !!pendingError;
 
-  const intervalo =
-    Number(proximoKm) - Number(kilometraje);
 
   const hasPermission =
     user?.activo &&
@@ -340,6 +339,7 @@ const [trabajos, setTrabajos] = useState("");
     setPickingDocument(true);
 
     try {
+      verifyForm();
       const document =
         await pickMaintenanceDocument(
           vehicle.id,
@@ -347,6 +347,7 @@ const [trabajos, setTrabajos] = useState("");
           documentType
         );
 
+      verifyForm();
       if (document) {
         setDocumentos(previous => [
           ...previous,
@@ -544,7 +545,7 @@ if (isPreventive) {
     if (
       documentos.some(
         document =>
-          !maintenanceDocumentExists(document)
+          !maintenanceDocumentExists(document, vehicle.id, maintenanceId)
       )
     ) {
       throw new Error(
@@ -590,11 +591,6 @@ kilometrajeProximaMantencionAnterior:
 
 kilometrajeProximaMantencion: nextKm,
 
-intervaloMantencionKm:
-  isPreventive && nextKm !== undefined
-    ? nextKm - maintenanceKm
-    : undefined,
-
 fechaProximaMantencion:
   isPreventive
     ? nextDate?.toISOString()
@@ -629,9 +625,11 @@ fechaProximaMantencion:
     savingRef.current = true;
     setSaving(true);
     try {
+      verifyForm();
       const saved = maintenance
         ? await registerMaintenance(maintenance)
         : await recoverPendingMaintenance();
+      verifyForm();
       if (!saved) throw new Error("No existe una operación pendiente.");
       setPending(null);
       setFinished(true);
@@ -899,21 +897,6 @@ fechaProximaMantencion:
               placeholder="Ej. 60000"
             />
 
-            {kilometraje !== "" &&
-              proximoKm !== "" &&
-              Number.isSafeInteger(intervalo) &&
-              intervalo > 0 && (
-                <View style={styles.infoBox}>
-                  <Text style={styles.infoLabel}>
-                    Nuevo intervalo de mantención
-                  </Text>
-
-                  <Text style={styles.infoValue}>
-                    {formatKm(intervalo)}
-                  </Text>
-                </View>
-              )}
-
            <Field
             disabled={locked}
   label="Fecha de referencia de mantención (opcional)"
@@ -967,7 +950,7 @@ fechaProximaMantencion:
         </Text>
 
         <Text style={styles.helperText}>
-          Adjunta certificados, facturas y evidencias.
+          Adjunta el certificado del taller en PDF o fotografía JPG o PNG. Si queda pendiente, podrás incorporarlo desde el detalle de la mantención.
           PDF, JPG o PNG. Máximo 20 MB por archivo.
         </Text>
 
@@ -1064,7 +1047,7 @@ fechaProximaMantencion:
         )}
 
         <Text style={styles.helperText}>
-          {documentos.length} documento(s) adjunto(s)
+          {documentos.some(d => d.tipo === "certificado") ? "Certificado adjunto" : "Certificado pendiente"} · {documentos.length} documento(s) adjunto(s)
         </Text>
       </View>
 

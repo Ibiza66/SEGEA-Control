@@ -30,7 +30,7 @@ import {
 import {
   loadSession,
   isAuthenticated,
-  getCurrentUser,
+  captureSessionCheck, getCurrentUser,
 } from "../src/services/auth.service";
 
 import BottomNavigation from "../src/components/layout/BottomNavigation";
@@ -133,6 +133,7 @@ export default function RootLayout() {
     }
 
     async function recoverMaintenance() {
+      const verify = captureSessionCheck();
       recoveryRef.current = true;
       recoveredUserRef.current = administratorId;
 
@@ -140,6 +141,7 @@ export default function RootLayout() {
 
       try {
         const pending = await getPendingMaintenance();
+        verify();
 
         if (!pending) {
           return;
@@ -157,6 +159,7 @@ export default function RootLayout() {
 
         const recovered =
           await recoverPendingMaintenance();
+        verify();
 
         if (recovered) {
           Alert.alert(
@@ -166,10 +169,7 @@ export default function RootLayout() {
           );
         }
       } catch (error) {
-        console.error(
-          "Error al recuperar mantención:",
-          error
-        );
+        try { verify(); } catch { return; }
 
         Alert.alert(
           "Mantención pendiente",

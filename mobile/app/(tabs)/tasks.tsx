@@ -34,7 +34,8 @@ import {
   getVehicleById,
   loadVehicles,
 } from "@/src/services/vehicle.service";
-import { getCurrentUser } from "@/src/services/auth.service";
+import { captureSessionCheck, getCurrentUser } from "@/src/services/auth.service";
+import { getPendingMaintenance } from "@/src/services/maintenanceWorkflow.service";
 import { Task, TaskStatus } from "@/src/types/Task";
 import { Member } from "@/src/types/Member";
 import { loadMembers, getMembers } from "@/src/services/member.service";
@@ -127,6 +128,7 @@ export default function TasksScreen() {
   const insets = useSafeAreaInsets();
 
   const [maintenanceRecords, setMaintenanceRecords] = useState<Maintenance[]>([]);
+  const [pendingClosure, setPendingClosure] = useState<string>();
   const [maintenanceLoadError, setMaintenanceLoadError] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filter, setFilter] = useState<Filter>("todas");
@@ -180,9 +182,14 @@ if (active) {
           }
           if (canManage) {
             try {
+              const verify = captureSessionCheck();
               await loadMaintenances();
+              verify();
+              const unfinished = await getPendingMaintenance();
+              verify();
               const current = getCurrentUser();
-              if (active && current?.activo && current.rol === "administrador") {
+              if (active && current?.activo && current.id === user?.id && current.rol === "administrador") {
+                setPendingClosure(unfinished?.taskId);
                 setMaintenanceRecords([...getMaintenances()]);
               }
             } catch (error) {
@@ -747,7 +754,12 @@ const requiresMaintenanceClosure =
 
         {completedMaintenance && (
           <View style={styles.completedMaintenanceBlock}>
-            {linkedMaintenance ? (
+            {pendingClosure === item.id ? (
+              <Pressable accessibilityRole="button" style={styles.viewMaintenance}
+                onPress={() => router.push({ pathname: "/maintenance/create", params: { taskId: item.id } })}>
+                <Text style={styles.registerMaintenanceText}>Cierre pendiente · Recuperar registro</Text>
+              </Pressable>
+            ) : linkedMaintenance ? (
               <>
                 <View style={styles.completedMaintenanceSummary}>
                   <View style={styles.infoRow}>

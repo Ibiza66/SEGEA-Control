@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { vehicles as initialVehicles } from "../data/vehicles";
 import { Vehicle } from "../types/Vehicle";
 import { Maintenance } from "../types/Maintenance";
+import { assertPendingRecord } from "./maintenance.service";
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 import { isStoredInstant } from "../utils/dateFormatting";
 import {
@@ -926,8 +927,10 @@ export function getVehiclesWithMaintenanceAlerts() {
 // ==========================================
 
 export async function applyVehicleMaintenance(
-  maintenance: Maintenance
+  maintenance: Maintenance,
+  checkClosure?: () => Promise<void>
 ): Promise<Vehicle> {
+  const verify = captureSessionCheck();
   maintenance = {
   ...maintenance,
 
@@ -949,12 +952,16 @@ export async function applyVehicleMaintenance(
       );
     }
 
-    // Buscar vehículo
-    const index = vehicles.findIndex(
-      vehicle =>
-        String(vehicle.id) ===
-        String(maintenance.vehicleId)
-    );
+    verify();
+    if (maintenance.taskId && !checkClosure) throw new Error("Usa el cierre de mantención asociado a la tarea.");
+    if (checkClosure) {
+      await restoreVehicles(verify);
+      await assertPendingRecord(maintenance);
+      verify();
+      await checkClosure();
+      verify();
+    }
+    const index = uniquePreventiveIndex(vehicles, maintenance.vehicleId);
 
     if (index === -1) {
       throw new Error("Vehículo no encontrado.");
@@ -973,6 +980,11 @@ export async function applyVehicleMaintenance(
     if (
   vehicle.ultimaMantencionId === maintenance.id
 ) {
+  if (maintenance.tipo !== "preventiva" ||
+      vehicle.kilometrajeUltimaMantencion !== maintenance.kilometrajeMantencion ||
+      vehicle.kilometrajeProximaMantencion !== maintenance.kilometrajeProximaMantencion) {
+    throw new Error("El registro no coincide con el ciclo aplicado.");
+  }
   return cloneVehicle(vehicle);
 }
 
@@ -1197,9 +1209,6 @@ if (
       nextMaintenanceDate = nextDate;
     }
 
-    // Calcular nuevo intervalo
-    const interval = nextKm - maintenanceKm;
-
     // Nunca reducir el kilometraje actual
     const currentKm = Math.max(
       vehicle.kilometraje,
@@ -1240,9 +1249,6 @@ if (
       kilometrajeProximaMantencion:
         nextKm,
 
-      intervaloMantencionKm:
-        interval,
-
       fechaUltimaMantencion:
         maintenance.fechaMantencion,
 
@@ -1282,5 +1288,5 @@ if (
       vehicles[index] = vehicle;
       throw error;
     }
-  });
+  }).then(result => { verify(); return result; });
 }

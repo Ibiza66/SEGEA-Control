@@ -1,9 +1,52 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { Maintenance } from "../types/Maintenance";
+import type { Maintenance, MaintenanceDocument } from "../types/Maintenance";
+import { captureSessionCheck, getCurrentUser } from "./auth.service";
+import { validateDocuments } from "./maintenanceDocument.service";
+import { uniquePreventiveIndex } from "./preventiveMaintenance.service";
+
+function admin() {
+  const user = getCurrentUser();
+  if (!user?.activo || user.rol !== "administrador") throw new Error("Sin permiso para consultar mantenciones.");
+  return user;
+}
+
+function copy(record: Maintenance): Maintenance {
+  return JSON.parse(JSON.stringify(record));
+}
+
+function unique(id: string, field: "id" | "taskId") {
+  admin();
+  const refs = maintenances.map(m => ({ id: m[field] }));
+  const index = uniquePreventiveIndex(refs, id);
+  if (index >= 0) return copy(maintenances[index]);
+  if (refs.some(r => String(r.id).trim() === id)) throw new Error("Referencia de mantención ambigua.");
+}
 
 const STORAGE_KEY = "maintenances";
+export const PENDING_MAINTENANCE_KEY = "pending_maintenance_workflow_v1";
+
+export function sameRecord(a: Maintenance, b: Maintenance) {
+  const normalize = (m: Maintenance) => JSON.stringify({
+    ...m, taller: m.taller.trim(), trabajosRealizados: m.trabajosRealizados.trim(),
+    observaciones: m.observaciones?.trim(),
+    fallaDetectada: m.tipo === "correctiva" ? m.fallaDetectada?.trim() : undefined,
+  });
+  return normalize(a) === normalize(b);
+}
+
+// Verificación independiente en cada cola antes de escribir.
+export async function assertPendingRecord(record: Maintenance) {
+  const verify = captureSessionCheck();
+  const user = admin();
+  const raw = await AsyncStorage.getItem(PENDING_MAINTENANCE_KEY);
+  verify();
+  const pending = raw && JSON.parse(raw);
+  if (!pending?.maintenance || record.registradoPorId !== user.id ||
+      !sameRecord(pending.maintenance, record)) throw new Error("Registro pendiente incompatible.");
+  validateDocuments(record);
+}
 
 const maintenances: Maintenance[] = [];
 
@@ -26,13 +69,6 @@ function runExclusive<T>(
 // ==========================================
 // ALMACENAMIENTO
 // ==========================================
-
-async function saveMaintenances() {
-  await AsyncStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(maintenances)
-  );
-}
 
 async function restoreMaintenances() {
   const data = await AsyncStorage.getItem(STORAGE_KEY);
@@ -63,7 +99,8 @@ export async function loadMaintenances() {
 // ==========================================
 
 export function getMaintenances(): Maintenance[] {
-  return [...maintenances].sort((a, b) => {
+  admin();
+  return maintenances.map(copy).sort((a, b) => {
     const dateDifference =
       Date.parse(b.fechaMantencion) -
       Date.parse(a.fechaMantencion);
@@ -82,9 +119,7 @@ export function getMaintenances(): Maintenance[] {
 export function getMaintenanceById(
   id: string
 ): Maintenance | undefined {
-  return maintenances.find(
-    maintenance => maintenance.id === id
-  );
+  return unique(id, "id");
 }
 
 export function getMaintenancesByVehicleId(
@@ -92,16 +127,14 @@ export function getMaintenancesByVehicleId(
 ): Maintenance[] {
   return getMaintenances().filter(
     maintenance =>
-      String(maintenance.vehicleId) === String(vehicleId)
+      maintenance.vehicleId === vehicleId
   );
 }
 
 export function getMaintenanceByTaskId(
   taskId: string
 ): Maintenance | undefined {
-  return maintenances.find(
-    maintenance => maintenance.taskId === taskId
-  );
+  return unique(taskId, "taskId");
 }
 
 export function getLastMaintenanceByVehicleId(
@@ -117,7 +150,7 @@ export function getLastMaintenanceByVehicleId(
 export function validateMaintenance(
   maintenance: Maintenance
 ) {
-  if (!maintenance.id?.trim()) {
+  if (typeof maintenance.id !== "string" || !maintenance.id.trim() || maintenance.id !== maintenance.id.trim()) {
     throw new Error(
       "El identificador de la mantención es obligatorio."
     );
@@ -288,10 +321,15 @@ if (maintenance.tipo === "correctiva") {
 // ==========================================
 
 export async function addMaintenance(
-  maintenance: Maintenance
+  maintenance: Maintenance, checkPending: () => Promise<void>
 ): Promise<Maintenance> {
+  const verify = captureSessionCheck();
+  maintenance = copy(maintenance);
   return runExclusive(async () => {
+    verify();
+    if (admin().id !== maintenance.registradoPorId) throw new Error("Responsable de registro incorrecto.");
     await restoreMaintenances();
+    verify();
 
     validateMaintenance(maintenance);
 
@@ -330,22 +368,58 @@ export async function addMaintenance(
       ),
     };
 
+    await assertPendingRecord(newMaintenance);
+    verify();
+    await checkPending();
+    verify();
+    validateDocuments(newMaintenance);
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify([...maintenances, newMaintenance]));
     maintenances.push(newMaintenance);
+    return copy(newMaintenance);
+  }).then(result => { verify(); return result; });
+}
 
-    try {
-      await saveMaintenances();
-
-      return newMaintenance;
-    } catch (error) {
-      const index = maintenances.findIndex(
-        item => item.id === newMaintenance.id
-      );
-
-      if (index !== -1) {
-        maintenances.splice(index, 1);
-      }
-
-      throw error;
+// Solo se amplía la documentación. No se repite el cierre ni se toca el vehículo.
+export async function appendCertificate(original: Maintenance, document: MaintenanceDocument) {
+  const verify = captureSessionCheck();
+  const expected = copy(original);
+  const doc = { ...document };
+  const user = admin();
+  if (doc.tipo !== "certificado" || doc.cargadoPorId !== user.id) throw new Error("Certificado no autorizado.");
+  return runExclusive(async () => {
+    verify();
+    await restoreMaintenances();
+    verify();
+    const record = getMaintenanceById(expected.id);
+    if (!record || !record.taskId || getMaintenanceByTaskId(record.taskId)?.id !== record.id) {
+      throw new Error("No se pudo confirmar la intervención.");
     }
+    const pending = await AsyncStorage.getItem(PENDING_MAINTENANCE_KEY);
+    verify();
+    if (pending && JSON.parse(pending).maintenance.id === record.id) throw new Error("Recupera el cierre pendiente antes de adjuntar.");
+    const vehicles = JSON.parse(await AsyncStorage.getItem("vehicles") ?? "[]");
+    verify();
+    if (uniquePreventiveIndex(vehicles, record.vehicleId) < 0) throw new Error("Referencia vehicular ambigua.");
+    const raw = await AsyncStorage.getItem("tasks");
+    verify();
+    const tasks = JSON.parse(raw ?? "[]");
+    const task = tasks[uniquePreventiveIndex(tasks, record.taskId)];
+    if (task?.estado !== "completada" || task.mantencionId !== record.id || task.vehicleId !== record.vehicleId ||
+        task.categoria !== "mantencion_" + record.tipo || task.inspectionId !== record.inspectionId) {
+      throw new Error("No se pudo confirmar la tarea de esta intervención.");
+    }
+    validateDocuments({ ...record, documentos: [doc] });
+    if (record.documentos.some(d => JSON.stringify(d) === JSON.stringify(doc))) return record;
+    if (JSON.stringify(expected) !== JSON.stringify(record) || record.documentos.some(d => d.id === doc.id || d.uri === doc.uri)) {
+      throw new Error("El historial cambió. Vuelve a abrir la mantención.");
+    }
+    record.documentos.push(doc);
+    const index = uniquePreventiveIndex(maintenances, record.id);
+    const next = [...maintenances];
+    next[index] = record;
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    maintenances[index] = record;
+    verify();
+    return copy(record);
   });
 }

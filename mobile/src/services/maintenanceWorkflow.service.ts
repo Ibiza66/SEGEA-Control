@@ -3,10 +3,11 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { Maintenance } from "../types/Maintenance";
 
-import { getCurrentUser } from "./auth.service";
+import { captureSessionCheck, getCurrentUser } from "./auth.service";
 
 import {
   addMaintenance,
+  PENDING_MAINTENANCE_KEY as STORAGE_KEY, sameRecord,
   loadMaintenances,
   getMaintenanceById,
   getMaintenanceByTaskId,
@@ -14,27 +15,29 @@ import {
 } from "./maintenance.service";
 
 import {
-  loadVehicles,
+  getVehicles, loadPreventiveVehicle,
   getVehicleById,
   applyVehicleMaintenance,
 } from "./vehicle.service";
 
 import {
-  loadTasks,
+  loadTasks, getTasks,
   getTaskById,
   completeMaintenanceTask,
   syncVehicleMaintenanceTask,
 } from "./task.service";
 
 import {
-  maintenanceDocumentExists,
+  validateDocuments,
 } from "./maintenanceDocument.service";
 
-const STORAGE_KEY = "pending_maintenance_workflow_v1";
+import { uniquePreventiveIndex } from "./preventiveMaintenance.service";
+
 
 interface PendingMaintenance {
   maintenance: Maintenance;
   fechaInicio: string;
+  cicloAnteriorId?: string | null;
 }
 
 // Evitar guardados simultáneos.
@@ -81,7 +84,7 @@ async function readPendingMaintenance():
 
   const pending: PendingMaintenance = JSON.parse(data);
 
-  if (!pending?.maintenance?.id) {
+  if (!pending?.maintenance?.id || !Number.isFinite(Date.parse(pending.fechaInicio))) {
     throw new Error(
       "El registro de mantención pendiente no es válido."
     );
@@ -91,7 +94,11 @@ async function readPendingMaintenance():
 }
 
 export async function getPendingMaintenance() {
+  const verify = captureSessionCheck();
+  const user = requireAdministrator();
   const pending = await readPendingMaintenance();
+  verify();
+  if (pending && pending.maintenance.registradoPorId !== user.id) throw new Error("Existe otro registro pendiente.");
 
   return pending?.maintenance ?? null;
 }
@@ -100,10 +107,10 @@ export async function getPendingMaintenance() {
 // CARGAR DATOS ACTUALIZADOS
 // ==========================================
 
-async function refreshData() {
+async function refreshData(id: string) {
   await Promise.all([
-    loadVehicles(),
-    loadTasks(),
+    loadPreventiveVehicle(id),
+    loadTasks(false),
     loadMaintenances(),
   ]);
 }
@@ -119,7 +126,8 @@ function validateWorkflow(maintenance: Maintenance) {
 
   const vehicle = getVehicleById(maintenance.vehicleId);
 
-  if (!vehicle) {
+  if (!vehicle || uniquePreventiveIndex(getVehicles(), maintenance.vehicleId) < 0 ||
+      vehicle.id !== maintenance.vehicleId) {
     throw new Error("Vehículo no encontrado.");
   }
 
@@ -131,7 +139,7 @@ function validateWorkflow(maintenance: Maintenance) {
 
   const task = getTaskById(maintenance.taskId);
 
-  if (!task) {
+  if (!task || uniquePreventiveIndex(getTasks(), maintenance.taskId) < 0) {
     throw new Error("Tarea de mantención no encontrada.");
   }
 
@@ -147,16 +155,11 @@ function validateWorkflow(maintenance: Maintenance) {
       : "mantencion_correctiva";
 
   if (task.categoria !== expectedCategory) {
-  throw new Error(
-    "El tipo de mantención no coincide con la tarea."
-  );
-}
-
-if (maintenance.inspectionId !== task.inspectionId) {
-  throw new Error(
-    "La inspección asociada a la mantención no coincide con la tarea."
-  );
-}
+    throw new Error("El tipo de mantención no coincide con la tarea.");
+  }
+  if (maintenance.inspectionId !== task.inspectionId) {
+    throw new Error("La inspección asociada a la mantención no coincide con la tarea.");
+  }
 
   const existing = getMaintenanceByTaskId(task.id);
 
@@ -167,37 +170,15 @@ if (maintenance.inspectionId !== task.inspectionId) {
   }
 
   const existingById = getMaintenanceById(maintenance.id);
-
-  if (
-    existingById &&
-    (
-      existingById.taskId !== maintenance.taskId ||
-existingById.vehicleId !== maintenance.vehicleId ||
-existingById.inspectionId !== maintenance.inspectionId ||
-existingById.tipo !== maintenance.tipo
-    )
-  ) {
-    throw new Error(
-      "El identificador de mantención ya está ocupado."
-    );
+  if (existingById && !sameRecord(existingById, maintenance)) {
+    throw new Error("El registro guardado no coincide con la intervención.");
   }
-
-  // Permitir reintentos de una operación ya completada.
   if (task.estado === "completada") {
-    if (
-      task.mantencionId === maintenance.id &&
-      existing?.id === maintenance.id
-    ) {
-      return;
+    if (task.mantencionId !== maintenance.id || existing?.id !== maintenance.id) {
+      throw new Error("La tarea ya está completada con otro registro.");
     }
-
-    throw new Error("La tarea ya está completada.");
-  }
-
-  if (task.estado !== "en_proceso") {
-    throw new Error(
-      "La tarea debe estar en proceso."
-    );
+  } else if (task.estado !== "en_proceso" || task.mantencionId) {
+    throw new Error("La tarea debe estar en proceso.");
   }
 
   if (!task.responsableId) {
@@ -212,11 +193,18 @@ existingById.tipo !== maintenance.tipo
     );
   }
 
-  for (const document of maintenance.documentos) {
-    if (!maintenanceDocumentExists(document)) {
-      throw new Error(
-        `No se encuentra el documento: ${document.nombre}`
-      );
+  validateDocuments(maintenance);
+  if (maintenance.tipo === "preventiva") {
+    if ((task.kilometrajeObjetivo !== undefined &&
+         task.kilometrajeObjetivo !== maintenance.kilometrajeProximaMantencionAnterior) ||
+        (task.claveAutomatica && task.claveAutomatica !==
+          `mantencion-preventiva-${vehicle.id}-${task.kilometrajeObjetivo}`)) {
+      throw new Error("La tarea pertenece a otro ciclo preventivo.");
+    }
+    if (vehicle.ultimaMantencionId === maintenance.id &&
+        (!existingById || vehicle.kilometrajeUltimaMantencion !== maintenance.kilometrajeMantencion ||
+         vehicle.kilometrajeProximaMantencion !== maintenance.kilometrajeProximaMantencion)) {
+      throw new Error("El ciclo ya aplicado no coincide con el registro.");
     }
   }
 
@@ -365,141 +353,136 @@ if (maintenance.tipo === "correctiva") {
 // EJECUTAR OPERACIÓN
 // ==========================================
 
-async function executeWorkflow(
-  pending: PendingMaintenance
-): Promise<Maintenance> {
-  requireAdministrator();
-
-  await refreshData();
-
-  const maintenance = pending.maintenance;
-
-  validateWorkflow(maintenance);
-
-  const taskId = maintenance.taskId;
-
-  if (!taskId) {
-    throw new Error("Falta la tarea de mantención.");
-  }
-
-  // 1. Guardar la mantención si todavía no existe.
-  let savedMaintenance = getMaintenanceById(
-    maintenance.id
-  );
-
-  if (savedMaintenance) {
-    if (
-      savedMaintenance.taskId !== taskId ||
-      savedMaintenance.vehicleId !== maintenance.vehicleId
-    ) {
-      throw new Error(
-        "El identificador de mantención ya está ocupado."
-      );
-    }
-  } else {
-    savedMaintenance = await addMaintenance(maintenance);
-  }
-
-  // 2. Actualizar el ciclo del vehículo.
-  const task = getTaskById(taskId);
-
-  if (
-    task?.estado !== "completada" ||
-    task.mantencionId !== savedMaintenance.id
-  ) {
-    await applyVehicleMaintenance(savedMaintenance);
-  }
-
-  // 3. Completar la tarea.
-  await completeMaintenanceTask(
-    taskId,
-    savedMaintenance.id
-  );
-
- // 4. Reevaluar las tareas preventivas después
-// de cualquier mantención del vehículo.
-const updatedVehicle = getVehicleById(
-  savedMaintenance.vehicleId
-);
-
-if (!updatedVehicle) {
-  throw new Error(
-    "No se encontró el vehículo actualizado."
-  );
-}
-
-await syncVehicleMaintenanceTask(updatedVehicle);
-
-  // 5. Eliminar el marcador únicamente al finalizar.
-  await AsyncStorage.removeItem(STORAGE_KEY);
-
-  return savedMaintenance;
-}
-
-// ==========================================
-// REGISTRAR MANTENCIÓN
-// ==========================================
-
-export async function registerMaintenance(
-  maintenance: Maintenance
-): Promise<Maintenance> {
-  return runExclusive(async () => {
-    const user = requireAdministrator();
-
-    const pending = await readPendingMaintenance();
-
-    if (pending) {
-      if (
-        pending.maintenance.id !== maintenance.id
-      ) {
-        throw new Error(
-          "Existe una mantención pendiente de finalizar. Debes recuperarla antes de registrar otra."
-        );
+async function executeWorkflow(pending: PendingMaintenance, verify: () => void) {
+  const m = pending.maintenance;
+  const baseline = JSON.stringify(pending);
+  async function checkPending() {
+    verify();
+    const vehicles = JSON.parse(await AsyncStorage.getItem("vehicles") ?? "[]");
+    verify();
+    const vehicle = vehicles[uniquePreventiveIndex(vehicles, m.vehicleId)];
+    if (!vehicle) throw new Error("Referencia vehicular ausente o ambigua.");
+    if (m.tipo === "preventiva") {
+      const applied = vehicle.ultimaMantencionId === m.id;
+      if (vehicle.kilometrajeUltimaMantencion !== (applied ? m.kilometrajeMantencion : m.kilometrajeUltimaMantencionAnterior) ||
+          vehicle.kilometrajeProximaMantencion !== (applied ? m.kilometrajeProximaMantencion : m.kilometrajeProximaMantencionAnterior) ||
+          (!applied && pending.cicloAnteriorId !== undefined && pending.cicloAnteriorId !== (vehicle.ultimaMantencionId ?? null))) {
+        throw new Error("El ciclo preventivo cambió durante el cierre.");
       }
-
-      return executeWorkflow(pending);
     }
-
-    await refreshData();
-
-    if (maintenance.registradoPorId !== user.id) {
-      throw new Error(
-        "El usuario del registro no coincide con la sesión actual."
-      );
+    const current = await readPendingMaintenance();
+    verify();
+    if (JSON.stringify(current) !== baseline || requireAdministrator().id !== m.registradoPorId) {
+      throw new Error("Cambió la operación de mantención pendiente.");
     }
+    validateDocuments(m);
+  }
 
-    validateWorkflow(maintenance);
+  await checkPending();
+  await refreshData(m.vehicleId);
+  verify();
+  validateWorkflow(m);
+  const existing = getMaintenanceById(m.id);
+  const saved = existing ?? await addMaintenance(m, checkPending);
+  verify();
 
-    const newPending: PendingMaintenance = {
-      maintenance: JSON.parse(
-        JSON.stringify(maintenance)
-      ),
-      fechaInicio: new Date().toISOString(),
+  // La tarea se guarda antes de avanzar el ciclo. Si falla el vehículo,
+  // el marcador permite reanudar sin volver a agregar el cierre al historial.
+  await checkPending();
+  verify();
+  await completeMaintenanceTask(saved, checkPending);
+  verify();
+
+  async function checkClosure() {
+    verify();
+    const tasks = JSON.parse(await AsyncStorage.getItem("tasks") ?? "[]");
+    verify();
+    const task = tasks[uniquePreventiveIndex(tasks, m.taskId!)];
+    if (task?.estado !== "completada" || task.mantencionId !== m.id ||
+        task.vehicleId !== m.vehicleId || task.categoria !== "mantencion_" + m.tipo ||
+        task.responsableId !== m.responsableId || task.inspectionId !== m.inspectionId ||
+        (m.tipo === "preventiva" && task.kilometrajeObjetivo !== undefined &&
+         task.kilometrajeObjetivo !== m.kilometrajeProximaMantencionAnterior)) {
+      throw new Error("No se pudo verificar la tarea cerrada.");
+    }
+    await loadMaintenances();
+    verify();
+    const record = getMaintenanceById(m.id);
+    if (!record || !sameRecord(record, saved) || getMaintenanceByTaskId(m.taskId!)?.id !== m.id) {
+      throw new Error("No se pudo verificar la intervención.");
+    }
+    await checkPending();
+    verify();
+  }
+
+  await applyVehicleMaintenance(saved, checkClosure);
+  verify();
+  await checkClosure();
+  verify();
+  // Solo reevaluar el nuevo objetivo preventivo. Una correctiva no cambia el ciclo.
+  if (m.tipo === "preventiva") {
+    await syncVehicleMaintenanceTask(m.vehicleId);
+    verify();
+    await checkClosure();
+    verify();
+  }
+  await AsyncStorage.removeItem(STORAGE_KEY);
+  verify();
+  return saved;
+}
+
+export async function registerMaintenance(input: Maintenance): Promise<Maintenance> {
+  const verify = captureSessionCheck();
+  const user = requireAdministrator();
+  const m: Maintenance = JSON.parse(JSON.stringify(input));
+  if (m.registradoPorId !== user.id) throw new Error("El registro no corresponde a la sesión.");
+  m.registradoPorNombre = `${user.nombre} ${user.apellido}`.trim();
+  return runExclusive(async () => {
+    verify();
+    const pending = await readPendingMaintenance();
+    verify();
+    if (pending) {
+      if (!sameRecord(pending.maintenance, m)) throw new Error("Recupera primero la mantención pendiente.");
+      return executeWorkflow(pending, verify);
+    }
+    validateMaintenance(m);
+    await refreshData(m.vehicleId);
+    verify();
+    validateWorkflow(m);
+    const task = getTaskById(m.taskId!);
+    const existing = getMaintenanceById(m.id);
+    const vehicle = getVehicleById(m.vehicleId);
+    if (existing) {
+      if (task?.estado === "completada" && task.mantencionId === m.id && vehicle &&
+          vehicle.kilometraje >= m.kilometrajeMantencion &&
+          (m.tipo === "correctiva" || vehicle.ultimaMantencionId === m.id)) return existing;
+      throw new Error("La intervención ya existe sin un cierre confirmado.");
+    }
+    if (vehicle?.ultimaMantencionId === m.id) throw new Error("Identificador de intervención ya utilizado.");
+    if (m.documentos.some(doc => doc.cargadoPorId !== user.id)) throw new Error("Adjunto de otra sesión.");
+    if (task?.responsableNombre && m.responsableNombre !== task.responsableNombre) {
+      throw new Error("Cambió el responsable. Actualiza el formulario.");
+    }
+    if (!vehicle || m.patente !== vehicle.patente || m.marca !== vehicle.marca || m.modelo !== vehicle.modelo) {
+      throw new Error("La ficha cambió. Actualiza el formulario.");
+    }
+    const next = {
+      maintenance: m, fechaInicio: new Date().toISOString(),
+      ...(m.tipo === "preventiva" && { cicloAnteriorId: vehicle.ultimaMantencionId ?? null }),
     };
-
-    // Guardar antes de modificar los otros servicios.
-    await AsyncStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(newPending)
-    );
-
-    return executeWorkflow(newPending);
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    verify();
+    return executeWorkflow(next, verify);
   });
 }
 
-// ==========================================
-// RECUPERAR OPERACIÓN INTERRUMPIDA
-// ==========================================
-
-export async function recoverPendingMaintenance():
-  Promise<Maintenance | null> {
+export async function recoverPendingMaintenance(): Promise<Maintenance | null> {
+  const verify = captureSessionCheck();
+  requireAdministrator();
   return runExclusive(async () => {
-    requireAdministrator();
-
+    verify();
     const pending = await readPendingMaintenance();
-
-    if (!pending) return null;
-
-    return executeWorkflow(pending);
+    verify();
+    return pending ? executeWorkflow(pending, verify) : null;
   });
 }
