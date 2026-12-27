@@ -8,6 +8,55 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F07 · Base de evaluación de las diez causas desde `3f0d67c` · Aprobación técnica
+
+**Revisión definitiva.** Base centralizada técnicamente aprobada. Se verificaron D01, D02 y D03, los validadores de F08 y F09, los límites de F05 y F06 y los 90 cruces de causas críticas con información insuficiente. Pasaron 750 casos en cada zona (America/Santiago, UTC y Asia/Tokyo), con 2.250 ejecuciones satisfactorias. TypeScript y las comprobaciones de Git sin errores. ESLint sin errores y con nueve advertencias preexistentes.
+
+Como comprobación adicional en memoria se evaluaron las 1.024 combinaciones de presencia o ausencia de las diez causas sobre datos sintéticos completos. En cada combinación se verificó la lista de causas y se repitió la evaluación con el checklist invertido y aprobación humana. El diagnóstico se conservó. Estas comprobaciones no se suman a la suite permanente. La integración con el Check-in y la validación física agrupada siguen pendientes. F07 integral y M5.7.6.6.7.4 permanecen abiertas.
+
+**Alcance.** El [motor de evaluación](mobile/src/services/operationalEvaluation.service.ts) implementa las diez condiciones de las [reglas confirmadas](docs/Reglas-Empresariales-SEGEA.md). Es una función pura sin conexión al Check-in. El [evaluador provisional](mobile/src/services/inspection.service.ts) sigue calculando el resultado automático actual. No se escribe aptitud operacional, no se impide registrar inspecciones desfavorables y no se modifica la revisión humana.
+
+### Matriz de disponibilidad e implementación
+
+La fuente actual de respuestas es [vehiculo-provisional-1](mobile/src/config/vehicleChecklist.ts). Las condiciones que requieren datos futuros se probaron con entradas sintéticas. La columna de implementación describe el motor aislado.
+
+| Causa confirmada | Disponibilidad y procedencia | Implementación y pendiente |
+|---|---|---|
+| Permiso de circulación vencido | [Vehicle](mobile/src/types/Vehicle.ts) declara `permisoCirculacion` como texto opcional sin convención acreditada. Documentación es genérica. | Compara el último día civil vigente explícito. Falta capturar y conservar ese dato por documento. |
+| SOAP vencido | `Vehicle.soap` es texto opcional sin captura específica verificable en el envío. | Compara el último día civil vigente explícito. Falta individualizar y conservar la vigencia. |
+| Revisión técnica vencida | Evidencia F05 en [Inspection](mobile/src/types/Inspection.ts), si está disponible. | Reutiliza [F05](mobile/src/services/technicalInspection.service.ts), contrasta día, estado, precisión y versión. Respeta fechas diarias 1.0 y el último día mensual 2.0. Falta integrar el resultado. |
+| Extintores vencidos | El punto `extintor` no identifica unidades ni vencimientos. | Un vencimiento confirmado basta. Para acreditar cumplimiento se exige cobertura completa y fechas conocidas. Falta registrar la relación de unidades y su vigencia. |
+| Neumáticos en mal estado | Punto `neumaticos` disponible con criticidad provisional por definir. | Malo y cumplimiento falso confirman la causa. Bueno y cumplimiento verdadero acreditan esa condición. Falta integrar el resultado. |
+| Parabrisas quebrado | Solo existe `limpiaparabrisas`, que evalúa otro elemento. | Requiere una constatación explícita de rotura. Falta el punto específico. |
+| Aire acondicionado en mal estado | Ausente en los 13 ítems. | Evalúa la falla explícita. Falta la captura específica. |
+| Luces quemadas | `luces` describe una condición general sin identificar la avería. | Requiere constatación explícita. Una negativa con luces sin confirmar o malas queda pendiente. Falta distinguir la causa. |
+| Frenos en mal estado | Punto crítico `frenos` disponible. | Mismo contraste de condición y cumplimiento que en neumáticos. Falta integrar con la decisión operacional independiente. |
+| Mantención preventiva excedida en más de 500 km | Lectura de la inspección y objetivo explícito. El [servicio vehicular](mobile/src/services/vehicle.service.ts) lee la meta persistida, pero el envío actual solo la incorpora sistemáticamente al capturar tolerancia. | Reutiliza [F06](mobile/src/services/preventiveMaintenance.service.ts) y [sus controles](mobile/src/services/maintenanceTolerance.ts). Falta conservar el objetivo autorizado en todos los rangos, especialmente desde 501 km. |
+
+**Interpretación.** `evaluateOperationalConditions` devuelve el estado de cada regla, causas críticas, pendientes y comprobación de integridad del checklist. Un incumplimiento crítico confirmado prevalece sobre otras condiciones pendientes, una tolerancia favorable y cualquier aprobación humana. Sin causas confirmadas, una regla desconocida o un checklist incompleto producen información insuficiente. Cumplir las condiciones evaluadas no concede autorización. Los 13 puntos buenos por sí solos no acreditan las diez condiciones.
+
+Entre 1 y 500 km inclusive se contrasta la evidencia original de aceite, refrigerante y estado general. Los controles insuficientes, contradictorios o desfavorables quedan pendientes de decisión empresarial sin agregar otra causa automática. Desde 501 km se identifica el exceso crítico. Alcanzar la meta exacta no supera el límite y sigue requiriendo mantención. El tratamiento definitivo de información insuficiente continúa pendiente. Solo la revisión técnica admite precisión mensual.
+
+**Permisos, integridad y recuperación.** El complemento opcional `OperationalEvidence` describe evidencia del mismo envío identificada por inspección, vehículo y día. No se persiste ni se obtiene de servicios. El motor no acredita por sí solo la procedencia de sus entradas. No consulta la sesión, el reloj, inventarios ni datos actuales para completar el pasado. Excluye registros migrados. No cambia permisos, colas, marcadores ni evidencias F05, F06 y F09. Antes de activar el Check-in se debe obtener la evidencia autorizada bajo las comprobaciones de sesión y unicidad, conservar versión y resultado junto al original y verificar su recuperación sin recalcular con otra ficha, día o programación. Quedan pendientes la presentación, la respuesta del trabajador ante rechazo y la integración operacional. No se implementaron correos.
+
+**Antecedente previo a D01–D03.** Pasaron las [31 pruebas iniciales](mobile/scripts/tests/operationalEvaluation.unit.test.cjs) en America/Santiago, UTC y Asia/Tokyo. Se conservaron los 684 casos anteriores. Total de 715 casos distintos en Santiago y 346 repeticiones en cada una de las otras dos zonas, 1.407 ejecuciones satisfactorias.
+
+### Correcciones conjuntas D01, D02 y D03 · Verificadas
+
+Antes de corregir el motor se añadieron nueve regresiones. Ocho reprodujeron los defectos y una confirmó que la referencia explícita a otro vehículo ya se rechazaba.
+
+- **D01.** Se reutiliza [validStoredIdentity](mobile/src/utils/inspectionVehicleIdentity.ts) de F09. Se distingue una captura verificada, inconsistente o ausente. Una captura incompatible impide el resultado favorable. Si la identidad apunta explícitamente a otro vehículo, no se atribuye la inspección a esa ficha. Una versión o marca temporal inválida no borra una causa independiente con referencias verificables. La ausencia histórica de la captura opcional queda identificada sin consultar el inventario.
+- **D02.** [F08](mobile/src/utils/dateFormatting.ts) valida el instante de evaluación y comprueba su día en America/Santiago contra el día civil declarado. Una diferencia o un valor ausente deja pendiente la revisión técnica, sin corregir el registro ni sustituirlo por otra fecha. F05 conserva la precisión diaria y el último día de vigencia mensual.
+- **D03.** Se separa el vínculo exacto por inspección y vehículo de la comprobación del día. Permiso, SOAP y extintores requieren su propio día civil explícito. Si contradice un día de F05 verificable, quedan pendientes esas comparaciones. Una F05 incompleta no impide evaluar otros datos verificables. Las constataciones físicas y el objetivo preventivo no dependen del calendario documental.
+
+**Auditoría transversal.** Cada una de las diez causas críticas se combinó con una deficiencia en cada una de las otras nueve reglas, también con entradas reordenadas. Se comprobaron ausencias, contradicciones, valores inválidos, duplicados, aprobación humana, capturas F09 incompatibles y las diez causas simultáneas. Los 90 cruces y las permutaciones internas no se cuentan como pruebas independientes. El motor acumula los hallazgos antes de decidir la prioridad, sin devolver el primer resultado parcial.
+
+**Validación final de la corrección.** Se añadieron 35 casos a los 31 iniciales. En cada zona (America/Santiago, UTC y Asia/Tokyo) pasaron las 66 pruebas de F07 y las 684 anteriores. Total de 750 casos distintos y 2.250 ejecuciones satisfactorias. TypeScript y git diff --check sin errores. ESLint sin errores y con nueve advertencias previas.
+
+**Límites.** El diagnóstico se realiza sobre una inspección proporcionada por el consumidor. No puede acreditar la unicidad de toda la colección persistida ni autenticar el origen de los datos complementarios. Corresponde hacerlo en la integración futura, sin sustituir las evidencias del envío original. El resultado no autoriza la salida y el Check-in continúa sin cambios.
+
+**Validación física pendiente.** Tras integrar, contrastar las diez causas, incidencias simultáneas, último día de vigencia, exceso de 500 y 501 km, datos faltantes, registro desfavorable y aprobación humana posterior. Sin pruebas físicas en este bloque. F07 y M5.7.6.6.7.4 siguen abiertas.
+
 ## F06 · Certificados y cierre de mantenciones desde `87c936e` · Aprobación técnica
 
 **Revisión definitiva.** Bloque técnicamente aprobado. La revisión de los trece archivos y la repetición de las 39 pruebas específicas confirmaron la corrección de D01 en la vista previa, apertura y compartición simuladas, la continuidad de sesión, los permisos administrativos y la recuperación del cierre. Pasaron 684 casos distintos y 1.314 ejecuciones. TypeScript y git diff --check sin errores. ESLint sin errores y con nueve advertencias previas. F06 integral y M5.7.6.6.7.4 siguen abiertas. La validación física agrupada en Android queda pendiente.
