@@ -1014,7 +1014,7 @@ async function runGroupF() {
   await test(
     "V17 - Aislamiento de vehículos con alertas",
     async () => {
-      await prepareTest();
+      await prepareTest({ vehicles: [createWorkflowVehicle({ kilometraje: TARGET_MILEAGE - 600 })] });
 
       const before = captureVehicleState();
 
@@ -1030,7 +1030,7 @@ async function runGroupF() {
 
       assert.equal(
         alerts[0].maintenance.kilometrosRestantes,
-        1500
+        600
       );
 
       mutateVehicle(alerts[0].vehicle);
@@ -1055,7 +1055,7 @@ async function runGroupF() {
 
       assert.equal(
         fresh[0].maintenance.kilometrosRestantes,
-        1500
+        600
       );
     }
   );

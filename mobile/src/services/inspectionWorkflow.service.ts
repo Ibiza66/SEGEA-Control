@@ -7,17 +7,18 @@ import type {
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 
 import {
-  loadVehicles,
   processInspectionMileage,
 } from "./vehicle.service";
 
 import {
   persistInitialWorkflow,
   verifyInspectionAuthor,
+  verifyPreventiveCheckIn,
   persistWorkflowInspection,
 } from "./inspection.service";
 
 import {
+  assertCurrentWorkflow,
   readPendingInspectionWorkflow,
   writePendingInspectionWorkflow,
   removePendingInspectionWorkflow,
@@ -28,7 +29,8 @@ import {
 } from "./inspectionWorkflowValidation.service";
 
 import {
-  syncVehicleMaintenanceTask,
+  syncPendingPreventiveTask,
+  verifyPendingPreventiveLink,
   syncInspectionCorrectiveTasks,
 } from "./task.service";
 
@@ -78,6 +80,7 @@ function requireWorkflowPermission(
 
 export async function getPendingInspectionWorkflow():
   Promise<PendingInspectionWorkflow | null> {
+  const verify = captureSessionCheck();
   const initialUser = getCurrentUser();
 
   if (!initialUser?.activo) {
@@ -87,8 +90,10 @@ export async function getPendingInspectionWorkflow():
   }
 
   return runExclusive(async () => {
+    verify();
     const pending =
       await readPendingInspectionWorkflow();
+    verify();
 
     const user = getCurrentUser();
 
@@ -108,6 +113,8 @@ export async function getPendingInspectionWorkflow():
 
     requireWorkflowPermission(pending);
 
+    await verifyPendingPreventiveLink(pending);
+    verify();
     return pending;
   });
 }
@@ -176,6 +183,8 @@ async function executePendingWorkflow(
   }
 
   verifySession();
+  await verifyPendingPreventiveLink(pending);
+  verifySession();
   let recordInterruption = await writePendingInspectionWorkflow(workflow, verifySession, pending);
 
   // Guardar cada avance antes de continuar.
@@ -192,6 +201,7 @@ async function executePendingWorkflow(
     recordInterruption = await writePendingInspectionWorkflow(updated, verifySession, workflow);
 
     workflow = updated;
+    verifySession();
   }
 
   try {
@@ -201,9 +211,16 @@ async function executePendingWorkflow(
 
     verifySession();
 
+    if (workflow.etapa !== "pendiente") {
+      // Un avance confirmado no permite reconstruir una inspección desaparecida.
+      await verifyPreventiveCheckIn(workflow.inspection.id, workflow.inspection.vehicleId, workflow.inspection);
+      verifySession();
+    }
+    await assertCurrentWorkflow(workflow);
+    verifySession();
     const persistence =
       await persistWorkflowInspection(
-        workflow.inspection
+        workflow.inspection, workflow
       );
 
     const inspection =
@@ -223,13 +240,12 @@ async function executePendingWorkflow(
 
     verifySession();
 
-    await loadVehicles();
-
+    await assertCurrentWorkflow(workflow);
     verifySession();
 
     const mileage =
       await processInspectionMileage(
-        inspection.id
+        inspection.id, workflow
       );
 
     verifySession();
@@ -251,17 +267,12 @@ async function executePendingWorkflow(
 
     verifySession();
 
-    const preventiveTask =
-      await syncVehicleMaintenanceTask(
-        inspection.vehicleId
-      );
-
-    verifySession();
-
     if (
       workflow.etapa ===
       "kilometraje_procesado"
     ) {
+      const preventiveTask = await syncPendingPreventiveTask(inspection.vehicleId, inspection.id, workflow);
+      verifySession();
       await saveCheckpoint({
         etapa: "preventiva_sincronizada",
         tareaPreventivaId:
@@ -275,6 +286,9 @@ async function executePendingWorkflow(
 
     verifySession();
 
+    // No repetir la preventiva ya confirmada ni continuar con un marcador sustituido.
+    await assertCurrentWorkflow(workflow);
+    verifySession();
     const correctiveSummary =
       await syncInspectionCorrectiveTasks(
         inspection.id
@@ -420,6 +434,7 @@ async function finalizePendingWorkflow(
   const pending =
     await readPendingInspectionWorkflow();
 
+  checkSession();
   if (!pending) {
     throw new Error(
       "No existe una operación pendiente para finalizar."
@@ -471,10 +486,13 @@ async function finalizePendingWorkflow(
     );
   }
 
+  await verifyPendingPreventiveLink(workflow);
+  checkSession();
   await removePendingInspectionWorkflow(
-    pending.inspection.id, checkSession
+    pending.inspection.id, checkSession, workflow
   );
 
+  checkSession();
   return pending;
 }
 // ==========================================

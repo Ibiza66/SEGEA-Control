@@ -323,6 +323,22 @@ function requireOwner(workflow: PendingInspectionWorkflow) {
   }
 }
 
+// Compara el intento completo con el confirmado, incluidas etapa, fecha y evidencias.
+// Solo ocupa la cola del marcador durante la lectura, sin esperar otras colas.
+export function assertCurrentWorkflow(expected: PendingInspectionWorkflow): Promise<void> {
+  const verify = captureSessionCheck();
+  const baseline = JSON.stringify(expected);
+  return serialize(async () => {
+    verify();
+    const current = await readPendingInspectionWorkflow();
+    verify();
+    if (!current || JSON.stringify(current) !== baseline) {
+      throw new Error("El marcador de la operación cambió o dejó de existir.");
+    }
+    requireOwner(current);
+  });
+}
+
 // Una única anotación, ligada al contenido exacto que se acaba de confirmar.
 // No acepta datos del consumidor ni propaga errores de una sesión posterior.
 function diagnosticFor(confirmed: string) {
@@ -376,19 +392,22 @@ export async function writePendingInspectionWorkflow(
 
 export async function removePendingInspectionWorkflow(
   inspectionId: string,
-  verifySession?: () => void
+  verifySession?: () => void,
+  expected?: PendingInspectionWorkflow
 ): Promise<void> {
   const check = captureSessionCheck();
+  const baseline = JSON.stringify(expected);
   return serialize(async () => {
     check();
     await removeConfirmed(inspectionId, () => {
       verifySession?.();
       check();
-    });
+    }, baseline);
+    check();
   });
 }
 
-async function removeConfirmed(inspectionId: string, verifySession: () => void) {
+async function removeConfirmed(inspectionId: string, verifySession: () => void, baseline?: string) {
   if (!isNonEmptyString(inspectionId)) {
     throw new Error(
       "El identificador de la inspección no es válido."
@@ -398,11 +417,14 @@ async function removeConfirmed(inspectionId: string, verifySession: () => void) 
   const pending =
     await readPendingInspectionWorkflow();
 
+  verifySession();
+  if (baseline !== undefined && JSON.stringify(pending) !== baseline) {
+    throw new Error("El marcador cambió antes de finalizar la operación.");
+  }
   if (!pending) {
     return;
   }
 
-  verifySession();
   requireOwner(pending);
   if (pending.inspection.id !== inspectionId) {
     throw new Error(

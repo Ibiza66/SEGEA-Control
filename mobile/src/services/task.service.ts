@@ -3,15 +3,19 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { tasks } from "../data/tasks";
 import { Task, TaskPriority, TaskHistory, TaskAction } from "../types/Task";
 import { Vehicle } from "../types/Vehicle";
-import { loadVehicles, getVehicleById } from "./vehicle.service";
-import { legacyMaintenanceInfo } from "./preventiveMaintenance.service";
+import { loadVehicles, getVehicleById, loadPreventiveVehicle } from "./vehicle.service";
+import { getPreventiveNotice, uniquePreventiveIndex } from "./preventiveMaintenance.service";
 import { loadMaintenances, getMaintenanceById } from "./maintenance.service";
 import { maintenanceDocumentExists } from "./maintenanceDocument.service";
 import { loadMembers, getMemberById } from "./member.service";
-import { getCurrentUser } from "./auth.service";
+import { captureSessionCheck, getCurrentUser } from "./auth.service";
+import { assertCurrentWorkflow, readPendingInspectionWorkflow } from "./inspectionWorkflowStorage.service";
+import { validateInspectionWorkflowInput } from "./inspectionWorkflowValidation.service";
+import type { PendingInspectionWorkflow } from "../types/InspectionWorkflow";
 import {
   loadInspections,
   getInspectionById,
+  verifyPreventiveCheckIn,
 } from "./inspection.service";
 
 import {
@@ -122,7 +126,7 @@ async function saveTasks() {
   );
 }
 
-async function restoreTasks() {
+async function restoreTasks(initialize = true) {
   const data = await AsyncStorage.getItem(STORAGE_KEY);
 
   if (data !== null) {
@@ -142,13 +146,16 @@ async function restoreTasks() {
 
     tasks.length = 0;
     tasks.push(...restored);
+    return saved;
   } else {
-    await saveTasks();
+    if (initialize) await saveTasks();
+    else if (tasks.length) throw new Error("No se pudieron confirmar las tareas almacenadas.");
+    return [...tasks];
   }
 }
 
 export async function loadTasks() {
-  return runExclusive(restoreTasks);
+  await runExclusive(restoreTasks);
 }
 
 export function getTasks() {
@@ -454,247 +461,304 @@ if (
 // TAREAS AUTOMÁTICAS DE MANTENCIÓN
 // ==========================================
 
-export async function syncVehicleMaintenanceTask(
-  vehicleOrId: Vehicle | string
-): Promise<Task | null> {
+type PreventiveStatus = Readonly<Pick<Task, "estado">>;
+
+function preventiveStatus(task: Task): PreventiveStatus {
+  const { estado } = task;
+  if (estado !== "pendiente" && estado !== "en_proceso" && estado !== "completada") {
+    throw new Error("Estado de tarea preventiva inválido.");
+  }
+  return Object.freeze({ estado });
+}
+
+function administrativeCopy(task: Task): Task {
+  // El almacenamiento es JSON. Restaurar las dos fechas del contrato de Task.
+  const copy: Task = JSON.parse(JSON.stringify(task));
+  copy.fechaCreacion = new Date(task.fechaCreacion.getTime());
+  copy.fechaLimite = new Date(task.fechaLimite.getTime());
+  return copy;
+}
+
+// Un vínculo confirmado puede pertenecer a un objetivo anterior. Comprobar la
+// tarea original sin recalcular el ciclo ni devolver datos de gestión.
+export async function verifyPendingPreventiveLink(workflow: PendingInspectionWorkflow) {
+  if (workflow.tareaPreventivaId === undefined) return;
+  const verify = captureSessionCheck();
+  const snapshot: PendingInspectionWorkflow = JSON.parse(JSON.stringify(workflow));
+  const { tareaPreventivaId: id, etapa, inspection } = snapshot;
+  if (!id || (etapa !== "preventiva_sincronizada" && etapa !== "correctiva_sincronizada")) {
+    throw new Error("El vínculo preventivo no corresponde a la etapa pendiente.");
+  }
+  await assertCurrentWorkflow(snapshot);
+  verify();
+  await runExclusive(async () => {
+    verify();
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    verify();
+    const records = raw === null ? [] : JSON.parse(raw);
+    const index = Array.isArray(records) ? uniquePreventiveIndex(records, id) : -1;
+    const task: Task | undefined = index < 0 ? undefined : records[index];
+    if (!task || task.origen !== "automatica" || task.categoria !== "mantencion_preventiva" ||
+        task.vehicleId !== inspection.vehicleId || !Number.isSafeInteger(task.kilometrajeObjetivo) ||
+        (task.kilometrajeObjetivo ?? 0) <= 0 ||
+        (task.claveAutomatica !== undefined &&
+          task.claveAutomatica !== `mantencion-preventiva-${inspection.vehicleId}-${task.kilometrajeObjetivo}`)) {
+      throw new Error("No se pudo confirmar el vínculo preventivo de la inspección.");
+    }
+  });
+  verify();
+  await assertCurrentWorkflow(snapshot);
+  verify();
+}
+
+export function syncVehicleMaintenanceTask(vehicle: Vehicle | string): Promise<Task | null>;
+export function syncVehicleMaintenanceTask(vehicle: Vehicle | string, inspectionId: string): Promise<PreventiveStatus | null>;
+export function syncVehicleMaintenanceTask(vehicle: Vehicle | string, inspectionId?: string) {
+  if (inspectionId !== undefined) {
+    return synchronizePreventive(vehicle, inspectionId, preventiveStatus);
+  }
+  // La ruta sin inspección exige administración dentro del sincronizador.
+  return synchronizePreventive(vehicle, undefined, administrativeCopy);
+}
+
+// Solo el marcador pendiente necesita enlazar la tarea. El check-in visible
+// no puede pedir el identificador mediante una opción del consumidor.
+export async function syncPendingPreventiveTask(
+  vehicleId: string, inspectionId: string, expected?: PendingInspectionWorkflow
+) {
+  const verify = captureSessionCheck();
+  verify();
+  const baseline = JSON.stringify(expected);
+  const pending = await readPendingInspectionWorkflow();
+  verify();
+  const user = getCurrentUser();
+  if (!pending || pending.etapa !== "kilometraje_procesado" ||
+      (baseline !== undefined && JSON.stringify(pending) !== baseline) ||
+      pending.intentos < 1 || pending.ultimoError !== undefined ||
+      pending.tareaPreventivaId !== undefined || pending.resumenCorrectivo !== undefined ||
+      !["actualizado", "ya_registrado", "historico_conservado"].includes(pending.resultadoKilometraje ?? "") ||
+      pending.inspection.id !== inspectionId || pending.inspection.vehicleId !== vehicleId ||
+      (user?.rol !== "administrador" && pending.iniciadoPorId !== user?.id)) {
+    throw new Error("Sin autorización para vincular la tarea preventiva.");
+  }
+  validateInspectionWorkflowInput(pending.inspection);
+  const result = await synchronizePreventive(vehicleId, inspectionId, task => {
+    if (typeof task.id !== "string" || !task.id.trim()) {
+      throw new Error("Identificador de tarea preventiva inválido.");
+    }
+    return Object.freeze({ ...preventiveStatus(task), id: task.id });
+  }, pending);
+  verify();
+  return result;
+}
+
+async function synchronizePreventive<T>(
+  vehicleOrId: Vehicle | string, inspectionId: string | undefined, project: (task: Task) => T,
+  pending?: PendingInspectionWorkflow
+): Promise<T | null> {
   const vehicleId =
     typeof vehicleOrId === "string"
       ? vehicleOrId
-      : vehicleOrId.id;
+      : vehicleOrId?.id;
 
-  if (!vehicleId?.trim()) {
+  if (typeof vehicleId !== "string" || !vehicleId || vehicleId.trim() !== vehicleId) {
     throw new Error(
       "El identificador del vehículo no es válido."
     );
   }
 
-  return runExclusive(async () => {
-    await restoreTasks();
-    await loadVehicles();
-
-    // Utilizar siempre el vehículo actualizado
-    // desde el almacenamiento.
-    const vehicle = getVehicleById(vehicleId);
-
-    if (!vehicle) {
-      throw new Error(
-        "El vehículo asociado a la mantención no existe."
-      );
-    }
-
-    const maintenance = legacyMaintenanceInfo(vehicle);
-
-    const target = vehicle.kilometrajeProximaMantencion;
-
-    if (
-      typeof target !== "number" ||
-      !Number.isSafeInteger(target) ||
-      target <= 0
-    ) {
-      return null;
-    }
-
-    const automaticKey =
-      `mantencion-preventiva-${vehicle.id}-${target}`;
-
-    const openTasks = tasks.filter(task =>
-      task.origen === "automatica" &&
-      task.categoria === "mantencion_preventiva" &&
-      String(task.vehicleId) === String(vehicle.id) &&
-      task.estado !== "completada"
-    );
-
-    // Solo consolidar automáticamente duplicados sin gestión ni evidencias.
-    const isManaged = (task: Task) =>
-      task.estado !== "pendiente" || !!task.responsableId ||
-      !!task.fechaAsignacion || !!task.fechaInicio ||
-      !!task.observacionesSeguimiento || !!task.observacionesCierre ||
-      !!task.mantencionId || !!task.certificadoMantencion ||
-      !!task.facturaMantencion || !!task.evidencias?.length ||
-      (task.historial ?? []).some(event =>
-        event.accion !== "creacion" && event.accion !== "actualizacion_automatica"
-      );
-    const managed = openTasks.filter(isManaged);
-    if (managed.length > 1) {
-      throw new Error("Existen varias tareas de mantención con gestión. Requieren revisión antes de consolidarlas.");
-    }
-    const existingTask = managed[0] ?? openTasks.find(task =>
-      task.claveAutomatica === automaticKey
-    ) ?? openTasks[0];
-    const existingIndex = existingTask ? tasks.indexOf(existingTask) : -1;
-    const duplicates = openTasks.filter(task => task !== existingTask);
-
-    if (!existingTask) {
-      const completed = tasks.find(task =>
-        task.claveAutomatica === automaticKey && task.estado === "completada"
-      );
-      if (completed) return completed;
-    }
-
-    const requiresTask =
-      maintenance.estado === "Por vencer" ||
-      maintenance.estado === "Requerida" ||
-      maintenance.estado === "Vencida";
-
-    if (!requiresTask && !existingTask) {
-      return null;
-    }
-
-    if (maintenance.estado === "Sin configurar") {
-      return existingTask ?? null;
-    }
-
-    const priority: TaskPriority =
-      maintenance.estado === "Vencida" ||
-      maintenance.estado === "Requerida"
-        ? "alta"
-        : maintenance.estado === "Por vencer"
-          ? "media"
-          : "baja";
-
-    const now = new Date();
-
-    const description = [
-      `Vehículo: ${vehicle.marca} ${vehicle.modelo}`,
-      `Patente: ${vehicle.patente}`,
-      `Kilometraje actual: ${vehicle.kilometraje.toLocaleString("es-CL")} km`,
-      `Próxima mantención: ${target.toLocaleString("es-CL")} km`,
-      maintenance.mensaje,
-      "Coordinar y registrar la mantención preventiva.",
-    ].join("\n");
-
-    // Mantener el ID original y actualizar el objetivo del ciclo abierto.
-if (existingTask) {
-  // Evitar escrituras si la tarea ya está
-  // sincronizada con el vehículo actual.
-  const alreadySynchronized =
-    duplicates.length === 0 &&
-    existingTask.claveAutomatica === automaticKey &&
-    existingTask.descripcion === description &&
-    existingTask.prioridad === priority &&
-    existingTask.kilometrajeActual ===
-      vehicle.kilometraje &&
-    existingTask.kilometrajeObjetivo === target &&
-    existingTask.kilometrosRestantes ===
-      Math.max(0, target - vehicle.kilometraje);
-
-  if (alreadySynchronized) {
-    return existingTask;
+  const verify = captureSessionCheck();
+  verify();
+  const user = getCurrentUser();
+  if (!user || (user.rol !== "administrador" && user.rol !== "trabajador")) {
+    throw new Error("Sin permiso para sincronizar mantenciones preventivas.");
   }
 
-  const history = [...(existingTask.historial ?? [])];
+  const result = await runExclusive(async () => {
+    verify();
+    if (pending) {
+      await assertCurrentWorkflow(pending);
+      verify();
+    }
+    if (inspectionId !== undefined) {
+      await verifyPreventiveCheckIn(inspectionId, vehicleId, pending?.inspection);
+      verify();
+    } else if (user.rol === "trabajador") {
+      throw new Error("Se requiere una inspección propia.");
+    }
+    // Leer sin inicializar tareas antes de verificar la referencia vehicular.
+    const originals = await restoreTasks(false);
+    verify();
+    let confirmedTasks = JSON.stringify(originals);
+    const vehicle = await loadPreventiveVehicle(vehicleId);
+    verify();
 
-if (existingTask.kilometrajeObjetivo !== target) {
-        history.push(createHistory(
-          "actualizacion_automatica",
-          "Kilometraje objetivo actualizado por cambio del plan de mantención.",
-          undefined, "Sistema", String(existingTask.kilometrajeObjetivo ?? "Sin registrar"), String(target)
-        ));
+    // Desde la cola de tareas se consulta cada servicio por separado.
+    // Ninguna consulta espera a su vez la cola de tareas.
+    async function revalidate() {
+      verify();
+      if (inspectionId !== undefined) {
+        await verifyPreventiveCheckIn(inspectionId, vehicleId, pending?.inspection);
+        verify();
       }
-      for (const duplicate of duplicates) {
-        history.push(...(duplicate.historial ?? []));
-        history.push(createHistory(
-          "actualizacion_automatica",
-          `Tarea automática sin gestión consolidada: ${duplicate.id}. Objetivo anterior: ${duplicate.kilometrajeObjetivo ?? "Sin registrar"} km.`
-        ));
+      const current = await loadPreventiveVehicle(vehicleId);
+      verify();
+      if (JSON.stringify(current) !== JSON.stringify(vehicle)) {
+        throw new Error("La referencia o programación vehicular cambió durante la sincronización.");
       }
-      const updatedTask: Task = {
-        ...existingTask,
-        claveAutomatica: automaticKey,
-        descripcion: description,
-        prioridad: priority,
-        kilometrajeActual: vehicle.kilometraje,
-        kilometrajeObjetivo: target,
-        kilometrosRestantes: Math.max(0, target - vehicle.kilometraje),
-        fechaActualizacion: now.toISOString(),
-        historial: history,
-      };
-      const previousTasks = [...tasks];
-      // Respaldo persistente antes de retirar duplicados de la lista activa.
-      if (duplicates.length) {
-        const backupKey = "tasks_maintenance_duplicates_backup_v1";
-        const raw = await AsyncStorage.getItem(backupKey);
-        const backup = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(backup)) throw new Error("Respaldo de tareas inválido.");
-        await AsyncStorage.setItem(backupKey, JSON.stringify([
-          ...backup, { fecha: now.toISOString(), tareaConservada: existingTask.id, duplicados: duplicates }
-        ]));
+      const stored = await AsyncStorage.getItem(STORAGE_KEY);
+      verify();
+      if (JSON.stringify(JSON.parse(stored ?? "[]")) !== confirmedTasks) {
+        throw new Error("Las tareas cambiaron durante la sincronización preventiva.");
       }
-      tasks[existingIndex] = updatedTask;
-      for (let i = tasks.length - 1; i >= 0; i--) {
-        if (duplicates.includes(tasks[i])) tasks.splice(i, 1);
-      }
-      try {
-        await saveTasks();
-        return updatedTask;
-      } catch (error) {
-        tasks.splice(0, tasks.length, ...previousTasks);
-        throw error;
+      if (pending) {
+        await assertCurrentWorkflow(pending);
+        verify();
       }
     }
 
-    // Crear una nueva tarea automática.
-    const newTask: Task = {
-      id: tasks.some(task => task.id === `AUTO-${automaticKey}`)
-        ? `AUTO-${automaticKey}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-        : `AUTO-${automaticKey}`,
-
-      titulo: `Mantención preventiva - ${vehicle.patente}`,
-
-      descripcion: description,
-
-      asignadoA: "Por asignar",
-
-      fechaCreacion: now,
-
-      // Fecha provisional para mantener compatibilidad.
-      fechaLimite: now,
-
-      prioridad: priority,
-
-      estado: "pendiente",
-
-      origen: "automatica",
-
-      categoria: "mantencion_preventiva",
-
-      claveAutomatica: automaticKey,
-
-      vehicleId: vehicle.id,
-
-      proyectoId: vehicle.proyectoId,
-
-      kilometrajeActual: vehicle.kilometraje,
-
-      kilometrajeObjetivo: target,
-
-      kilometrosRestantes: Math.max(
-        0,
-        target - vehicle.kilometraje
-      ),
-
-      fechaActualizacion: now.toISOString(),
-
-historial: [
-  createHistory(
-    "creacion",
-    `Tarea preventiva generada automáticamente para el vehículo ${vehicle.patente}. Kilometraje actual: ${vehicle.kilometraje.toLocaleString("es-CL")} km. Próxima mantención: ${target.toLocaleString("es-CL")} km.`,
-    undefined,
-    "Sistema"
-  ),
-],
-    };
-
-    tasks.push(newTask);
-
-    try {
-      await saveTasks();
-      return newTask;
-    } catch (error) {
-      tasks.pop();
-      throw error;
+    async function savePreventive(records: Task[]) {
+      const next = JSON.stringify(records);
+      await revalidate();
+      verify();
+      await AsyncStorage.setItem(STORAGE_KEY, next);
+      confirmedTasks = next;
     }
+
+    const task = await applyPreventiveTask(vehicle, originals, savePreventive);
+    verify();
+    if (pending) {
+      await revalidate();
+      verify();
+    }
+    return task === null ? null : project(task);
   });
+  verify();
+  return result;
+}
+
+async function applyPreventiveTask(
+  vehicle: Awaited<ReturnType<typeof loadPreventiveVehicle>>, originals: Task[],
+  savePreventive: (records: Task[]) => Promise<void>
+): Promise<Task | null> {
+  const maintenance = getPreventiveNotice(vehicle);
+  const target = maintenance.kilometrajeProgramado;
+  if (target === null || maintenance.kilometrajeActual === null ||
+      maintenance.estado === "Al dia" || maintenance.estado === "Sin configurar") return null;
+
+  const automaticKey = `mantencion-preventiva-${vehicle.id}-${target}`;
+  // Cada objetivo conserva su propia historia. Nunca reasignar ni fusionar ciclos.
+  const candidates = tasks.filter(task => task.origen === "automatica" &&
+    task.categoria === "mantencion_preventiva" && task.vehicleId === vehicle.id);
+  const matches = candidates.filter(task => task.kilometrajeObjetivo === target ||
+    task.claveAutomatica === automaticKey);
+  const open = matches.filter(task => task.estado !== "completada");
+  const conflictingKey = tasks.some(task => task.claveAutomatica === automaticKey &&
+    (!matches.includes(task) || task.kilometrajeObjetivo !== target));
+  if (conflictingKey || open.length > 1 || candidates.some(task => task.estado !== "completada" &&
+      (!Number.isSafeInteger(task.kilometrajeObjetivo) || (task.kilometrajeObjetivo ?? 0) <= 0 ||
+       (task.claveAutomatica && task.claveAutomatica !==
+         `mantencion-preventiva-${vehicle.id}-${task.kilometrajeObjetivo}`)))) {
+    throw new Error("Hay tareas preventivas ambiguas. Se requiere revisión administrativa.");
+  }
+  const existing = open[0];
+  if (existing && uniquePreventiveIndex(tasks, existing.id) < 0) {
+    throw new Error("Referencia de tarea preventiva ambigua.");
+  }
+  if (!existing && matches.length) return null;
+  if (existing && (existing.criterioPreventivo !== "km_600" || existing.estado !== "pendiente" ||
+      existing.responsableId || existing.responsableNombre || existing.responsableCargo ||
+      existing.asignadoPorId || existing.asignadoPorNombre || existing.fechaCompletada ||
+      existing.asignadoA !== "Por asignar" || existing.fechaAsignacion ||
+      existing.fechaInicio || existing.observacionesSeguimiento || existing.observacionesCierre ||
+      existing.mantencionId || existing.certificadoMantencion || existing.facturaMantencion ||
+      existing.evidencias?.length || existing.historial?.some(event =>
+        event.accion !== "creacion" && event.accion !== "actualizacion_automatica"))) {
+    return existing;
+  }
+  const priority: TaskPriority = maintenance.estado === "Por vencer" ? "media" : "alta";
+  const now = new Date();
+
+  const description = [
+    `Vehículo: ${vehicle.marca} ${vehicle.modelo}`,
+    `Patente: ${vehicle.patente}`,
+    `Kilometraje actual: ${vehicle.kilometraje.toLocaleString("es-CL")} km`,
+    `Próxima mantención: ${target.toLocaleString("es-CL")} km`,
+    maintenance.mensaje,
+    "Coordinar y registrar la mantención preventiva.",
+  ].join("\n");
+
+  if (existing) {
+    if (existing.descripcion === description && existing.prioridad === priority &&
+        existing.kilometrajeActual === vehicle.kilometraje &&
+        existing.kilometrosRestantes === maintenance.kilometrosRestantes) return existing;
+    const index = tasks.indexOf(existing);
+    const changes = {
+      descripcion: description, prioridad: priority, kilometrajeActual: vehicle.kilometraje,
+      kilometrosRestantes: maintenance.kilometrosRestantes ?? undefined,
+      fechaActualizacion: now.toISOString(),
+      historial: [...(existing.historial ?? []), createHistory("actualizacion_automatica",
+        maintenance.mensaje, undefined, "Sistema", String(existing.kilometrajeActual), String(vehicle.kilometraje))],
+    };
+    // Conservar la representación persistida de fechas y campos históricos ajenos.
+    originals[index] = { ...originals[index], ...changes };
+    await savePreventive(originals);
+    tasks[index] = { ...existing, ...changes };
+    return tasks[index];
+  }
+
+  // Crear una nueva tarea automática.
+  const newTask: Task = {
+    id: tasks.some(task => task.id === `AUTO-${automaticKey}`)
+      ? `AUTO-${automaticKey}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      : `AUTO-${automaticKey}`,
+
+    titulo: `Mantención preventiva - ${vehicle.patente}`,
+
+    descripcion: description,
+
+    asignadoA: "Por asignar",
+
+    fechaCreacion: now,
+
+    // Fecha provisional para mantener compatibilidad.
+    fechaLimite: now,
+
+    prioridad: priority,
+
+    estado: "pendiente",
+
+    origen: "automatica",
+
+    categoria: "mantencion_preventiva",
+
+    claveAutomatica: automaticKey,
+    criterioPreventivo: "km_600",
+
+    vehicleId: vehicle.id,
+
+    proyectoId: vehicle.proyectoId,
+
+    kilometrajeActual: vehicle.kilometraje,
+
+    kilometrajeObjetivo: target,
+
+    kilometrosRestantes: maintenance.kilometrosRestantes ?? undefined,
+    fechaActualizacion: now.toISOString(),
+
+    historial: [
+      createHistory(
+        "creacion",
+        `Tarea preventiva generada automáticamente para el vehículo ${vehicle.patente}. Kilometraje actual: ${vehicle.kilometraje.toLocaleString("es-CL")} km. Próxima mantención: ${target.toLocaleString("es-CL")} km.`,
+        undefined,
+        "Sistema"
+      ),
+    ],
+  };
+
+  await savePreventive([...originals, newTask]);
+  tasks.push(newTask);
+  return newTask;
 }
 
 // ==========================================
@@ -883,9 +947,12 @@ export async function syncAllMaintenanceTasks(
   vehicles: Vehicle[]
 ) {
   const results: Task[] = [];
-
-  for (const vehicle of vehicles) {
-    const task = await syncVehicleMaintenanceTask(vehicle);
+  const verify = captureSessionCheck();
+  requireAdministrator();
+  for (const id of new Set(vehicles.map(vehicle => vehicle.id))) {
+    verify();
+    const task = await syncVehicleMaintenanceTask(id);
+    verify();
 
     if (task) {
       results.push(task);

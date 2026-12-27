@@ -1,3 +1,4 @@
+import { getPreventiveNotice, PREVENTIVE_NOTICE_KM } from "@/src/services/preventiveMaintenance.service";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useCallback, useRef, useState } from "react";
@@ -463,9 +464,7 @@ const requiresMaintenanceClosure =
     const allowedStatuses: TaskStatus[] = ["pendiente", "en_proceso"];
     if (!requiresMaintenanceClosure && item.estado === "en_proceso") allowedStatuses.push("completada");
 
-    const mileageTask =
-      maintenance &&
-      typeof item.kilometrajeObjetivo === "number";
+    const mileageTask = maintenance && (automatic || typeof item.kilometrajeObjetivo === "number");
 
     const vehicle = item.vehicleId
       ? getVehicleById(item.vehicleId)
@@ -479,33 +478,22 @@ const requiresMaintenanceClosure =
 
     const expanded = expandedId === item.id;
 
-    const currentKm = item.kilometrajeActual;
+    const active = automatic && maintenance && item.estado !== "completada";
+    const currentPlan = active && vehicle && typeof item.kilometrajeObjetivo === "number" &&
+      vehicle.kilometrajeProximaMantencion === item.kilometrajeObjetivo
+      ? getPreventiveNotice(vehicle) : undefined;
+    const historicalMetrics = item.estado === "completada" || (active && !currentPlan);
+    const currentKm = currentPlan ? currentPlan.kilometrajeActual ?? undefined : item.kilometrajeActual;
     const targetKm = item.kilometrajeObjetivo;
-
-    const difference =
-      typeof currentKm === "number" &&
-      typeof targetKm === "number"
-        ? targetKm - currentKm
-        : null;
-
-    const maintenanceMessage =
-      difference === null
-        ? "Kilometraje pendiente de registrar"
-        : difference < 0
-          ? `Mantención excedida en ${formatKm(Math.abs(difference))}`
-          : difference === 0
-            ? "Mantención requerida"
-            : `Faltan ${formatKm(difference)} para la mantención`;
-
-    const maintenanceColor =
-      difference !== null && difference <= 0
-        ? "#DC2626"
-        : priority.color;
-
-    const maintenanceBackground =
-      difference !== null && difference <= 0
-        ? "#FEE2E2"
-        : priority.background;
+    const notice = currentPlan ?? getPreventiveNotice({
+      kilometraje: currentKm, kilometrajeProximaMantencion: targetKm,
+    });
+    const maintenanceMessage = active && !currentPlan
+      ? "Objetivo anterior o sin confirmar. Revisar la programación vigente."
+      : notice.mensaje;
+    const due = (!active || !!currentPlan) && (notice.estado === "Requerida" || notice.estado === "Vencida");
+    const maintenanceColor = due ? "#DC2626" : priority.color;
+    const maintenanceBackground = due ? "#FEE2E2" : priority.background;
 
     return (
       <View style={styles.card}>
@@ -545,6 +533,12 @@ const requiresMaintenanceClosure =
       ? "Mantención preventiva"
       : item.titulo}
   </Text>
+
+  {automatic && maintenance && (
+    <Text style={styles.vehicleSubtitle}>
+      {item.criterioPreventivo === "km_600" ? `Criterio de ${PREVENTIVE_NOTICE_KM} km` : "Heredada · sin versión de criterio"}
+    </Text>
+  )}
 
   {corrective && (
     <Text style={styles.correctiveCategory}>
@@ -659,7 +653,7 @@ const requiresMaintenanceClosure =
             <View style={styles.metricsRow}>
               <View style={styles.metric}>
                 <Text style={styles.metricLabel}>
-                  {item.estado === "completada" ? "Kilometraje de la tarea" : "Kilometraje actual"}
+                  {historicalMetrics ? "Kilometraje de la tarea" : "Kilometraje actual"}
                 </Text>
 
                 <Text style={styles.metricValue}>
@@ -669,7 +663,7 @@ const requiresMaintenanceClosure =
 
               <View style={styles.metric}>
                 <Text style={styles.metricLabel}>
-                  {item.estado === "completada" ? "Kilometraje objetivo" : "Próxima mantención"}
+                  {historicalMetrics ? "Objetivo de la tarea" : "Próxima mantención"}
                 </Text>
 
                 <Text style={styles.metricValue}>
@@ -785,7 +779,7 @@ const requiresMaintenanceClosure =
         {expanded && (
           <View style={styles.details}>
             <Text style={styles.detailsTitle}>
-              Información de la tarea
+              {automatic && maintenance ? "Descripción registrada de la tarea" : "Información de la tarea"}
             </Text>
 
             <Text style={styles.detailsText}>

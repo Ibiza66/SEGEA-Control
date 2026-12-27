@@ -27,7 +27,8 @@ const INSPECTION_ID =
 
 const INITIAL_MILEAGE = 98500;
 
-const INSPECTION_MILEAGE = 99000;
+// Dentro de la ventana de 600 km, antes de la lectura posterior de 99.500 km.
+const INSPECTION_MILEAGE = 99400;
 
 const TARGET_MILEAGE = 100000;
 

@@ -8,10 +8,11 @@ import GradientBackground from "@/src/components/layout/GradientBackground";
 import PrimaryButton from "@/src/components/ui/PrimaryButton";
 import TechnicalInspectionStatus from "@/src/components/vehicles/TechnicalInspectionStatus";
 import { Theme } from "@/src/theme/theme";
-import { loadVehicles, getVehicleById, updateVehicleMileage, getMaintenanceInfo } from "@/src/services/vehicle.service";
-import { prepareInspectionSubmission, loadInspections, getInspectionById, getInspectionResult } from "@/src/services/inspection.service";
+import { loadVehicles, getVehicleById, updateVehicleMileage } from "@/src/services/vehicle.service";
+import { prepareInspectionSubmission, loadInspections, getInspectionById, getInspectionResult, verifyPreventiveCheckIn } from "@/src/services/inspection.service";
 import { Inspection, ChecklistCondition } from "@/src/types/Inspection";
 import { captureSessionCheck, getCurrentUser } from "@/src/services/auth.service";
+import { getPreventiveNotice } from "@/src/services/preventiveMaintenance.service";
 import { syncVehicleMaintenanceTask } from "@/src/services/task.service";
 import {
   VEHICLE_CHECKLIST_ITEMS,
@@ -169,6 +170,8 @@ export default function VehicleChecklistScreen() {
         await submission.save();
         verify();
       }
+      await verifyPreventiveCheckIn(inspection.id, inspection.vehicleId);
+      verify();
       const stored = getInspectionById(inspection.id);
       if (!stored || !submission.matches(stored) || stored.trabajadorId !== current.id ||
           stored.vehicleId !== inspection.vehicleId ||
@@ -185,12 +188,12 @@ export default function VehicleChecklistScreen() {
         fecha: stored.fecha,
       });
       verify();
-      const maintenance = getMaintenanceInfo(updated);
+      const maintenance = getPreventiveNotice(updated);
       let taskMessage = "";
       try {
-        const task = await syncVehicleMaintenanceTask(updated);
+        const task = await syncVehicleMaintenanceTask(updated, stored.id);
         if (task && task.estado !== "completada") {
-          taskMessage = "\nTarea de mantención registrada o actualizada.";
+          taskMessage = "\nExiste una tarea preventiva para este objetivo.";
         }
       } catch (taskError) {
         console.error("Error al sincronizar tarea de mantención:", taskError);

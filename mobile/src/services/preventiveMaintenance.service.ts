@@ -4,6 +4,24 @@ export const PREVENTIVE_NOTICE_KM = 600;
 export const CONDITIONAL_TOLERANCE_KM = 500;
 export const REFERENCE_INTERVAL_KM = 10000;
 
+// Solo una coincidencia textual exacta puede autorizar la sincronización.
+// Los alias heredados se consideran únicamente para bloquear colisiones.
+export function uniquePreventiveIndex(records: readonly { id: unknown }[], id: string): number {
+  if (typeof id !== "string" || !id || id.trim() !== id) return -1;
+  let index = -1;
+  for (const [position, record] of records.entries()) {
+    const key = record?.id;
+    if (key === id) {
+      if (index !== -1) return -1;
+      index = position;
+    } else if ((typeof key === "number" && key.toString() === id) ||
+               (typeof key === "string" && key.trim() === id)) {
+      return -1;
+    }
+  }
+  return index;
+}
+
 export type PreventivePlan = Pick<Vehicle,
   "kilometrajeUltimaMantencion" | "kilometrajeProximaMantencion" | "intervaloMantencionKm">;
 
@@ -105,22 +123,17 @@ export function validatePreventivePlan(vehicle: Reading) {
   }
 }
 
-// Los avisos heredados más anticipados se mantienen separados del criterio SEGEA.
-// El sincronizador existente conserva su umbral hasta abordar las tareas.
-export function legacyMaintenanceInfo(vehicle: Vehicle):
-  Pick<MaintenanceInfo, "estado" | "mensaje"> {
-  // Contrato de 87b16a6. Las inconsistencias auxiliares se muestran en
-  // getMaintenanceInfo, sin ocultar una obligación con lectura y meta válidas.
-  const { kilometraje: current, kilometrajeProximaMantencion: target,
-    umbralAlertaMantencionKm: threshold } = vehicle;
-  if (!validKm(current) || !validKm(target, 1)) {
-    return { estado: "Sin configurar", mensaje: "No existe un kilometraje válido de próxima mantención." };
-  }
-  const remaining = target - current;
-  if (remaining < 0) return {
-    estado: "Vencida", mensaje: `Mantención excedida en ${Math.abs(remaining).toLocaleString("es-CL")} km.`,
-  };
-  if (remaining === 0) return { estado: "Requerida", mensaje: "Se alcanzó el kilometraje de mantención." };
-  if (!validKm(threshold)) return { estado: "Sin configurar", mensaje: "Falta configurar el umbral de alerta." };
-  return upcoming(remaining, threshold);
+// Un problema auxiliar no invalida por sí solo una lectura y una meta verificables.
+// La ficha conserva el diagnóstico estricto y sigue pendiente de regularización.
+export function getPreventiveNotice(vehicle: Reading): MaintenanceInfo {
+  const plan = getMaintenanceInfo(vehicle);
+  if (plan.cobertura !== "Inconsistente" || plan.kilometrajeActual === null ||
+      plan.kilometrajeProgramado === null) return plan;
+  const mileage = getMaintenanceInfo({
+    kilometraje: plan.kilometrajeActual,
+    kilometrajeProximaMantencion: plan.kilometrajeProgramado,
+  });
+  if (mileage.situacion === "vigente") return plan;
+  return { ...mileage, cobertura: plan.cobertura,
+    mensaje: mileage.mensaje + " Verificar programación. " + plan.mensaje };
 }

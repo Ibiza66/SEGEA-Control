@@ -114,6 +114,7 @@ deteccionesCorrectivas?: TaskCorrectiveDetection[];
   // Mantención por kilometraje
   kilometrajeActual?: number;
   kilometrajeObjetivo?: number;
+  criterioPreventivo?: "km_600";
   kilometrosRestantes?: number;
 
   // Seguimiento y trazabilidad

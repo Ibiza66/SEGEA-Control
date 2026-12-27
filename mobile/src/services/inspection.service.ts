@@ -25,6 +25,7 @@ import {
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 import type { PendingInspectionWorkflow } from "../types/InspectionWorkflow";
 import { captureStoredInspectionEvidence } from "./vehicle.service";
+import { uniquePreventiveIndex } from "./preventiveMaintenance.service";
 
 import {
   validateInspectionWorkflowInput,
@@ -218,8 +219,8 @@ function requirePersistencePermission(
 }
 
 async function requireMatchingPendingWorkflow(
-  inspection: Inspection
-): Promise<void> {
+  inspection: Inspection, baseline?: string
+) {
   const pending =
     await readPendingInspectionWorkflow();
 
@@ -227,6 +228,9 @@ async function requireMatchingPendingWorkflow(
     throw new Error(
       "No existe una operación pendiente para guardar esta inspección."
     );
+  }
+  if (baseline !== undefined && JSON.stringify(pending) !== baseline) {
+    throw new Error("El marcador cambió durante la persistencia de la inspección.");
   }
 
   if (
@@ -264,6 +268,7 @@ async function requireMatchingPendingWorkflow(
       "La operación pendiente aún no ha iniciado su ejecución."
     );
   }
+  return pending;
 }
 
 function requireReviewer() {
@@ -789,6 +794,28 @@ export function getInspections(): Inspection[] {
   return inspections.map(cloneInspection);
 }
 
+// No inicializar, migrar ni exponer inspecciones al comprobar una referencia.
+export function verifyPreventiveCheckIn(id: string, vehicleId: string, original?: Inspection): Promise<void> {
+  const verify = captureSessionCheck();
+  return runExclusive(async () => {
+    verify();
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    verify();
+    const records = raw === null ? [] : JSON.parse(raw);
+    const index = Array.isArray(records) ? uniquePreventiveIndex(records, id) : -1;
+    const check: Inspection | undefined = index < 0 ? undefined : records[index];
+    const user = getCurrentUser();
+    if (!check || check.origen !== "check-in" || isLegacyInspection(check) ||
+        check.vehicleId !== vehicleId || (original && !sameOriginalInspection(check, original)) ||
+        (check.identidadVehicular !== undefined && check.identidadVehicular?.vehicleId !== vehicleId) ||
+        typeof check.trabajadorId !== "string" || !check.trabajadorId.trim() ||
+        !user?.activo || (user.rol !== "administrador" &&
+          (user.rol !== "trabajador" || check.trabajadorId !== user.id))) {
+      throw new Error("Inspección no autorizada.");
+    }
+  });
+}
+
 export function getInspectionById(
   id: string
 ): Inspection | undefined {
@@ -1077,9 +1104,10 @@ export async function persistInitialWorkflow(inspection: Inspection) {
 // ==========================================
 
 export async function persistWorkflowInspection(
-  inspection: Inspection
+  inspection: Inspection, expected?: PendingInspectionWorkflow
 ): Promise<InspectionPersistenceResult> {
   const checkSession = captureSessionCheck();
+  const baseline = JSON.stringify(expected);
   const snapshot =
     cloneInspection(inspection);
 
@@ -1132,7 +1160,7 @@ export async function persistWorkflowInspection(
     // ========================================
 
     await requireMatchingPendingWorkflow(
-      snapshot
+      snapshot, baseline
     );
 
     verifyPersistenceSession();
@@ -1148,8 +1176,8 @@ export async function persistWorkflowInspection(
     // Confirmar nuevamente el marcador
     // después de cargar el almacenamiento.
 
-    await requireMatchingPendingWorkflow(
-      snapshot
+    const currentMarker = await requireMatchingPendingWorkflow(
+      snapshot, baseline
     );
 
     const user =
@@ -1159,8 +1187,11 @@ export async function persistWorkflowInspection(
     // 5. COMPROBAR REGISTRO EXISTENTE
     // ========================================
 
-    const existing =
-      getInspectionById(snapshot.id);
+    const index = uniquePreventiveIndex(inspections, snapshot.id);
+    if (index < 0 && inspections.some(item => item.id === snapshot.id)) {
+      throw new Error("Inspección no autorizada.");
+    }
+    const existing = inspections[index];
 
     if (existing) {
       if (
@@ -1191,6 +1222,9 @@ export async function persistWorkflowInspection(
     // 6. VALIDAR AUTORÍA DEL TRABAJADOR
     // ========================================
 
+    if (currentMarker.etapa !== "pendiente") {
+      throw new Error("No se encontró la inspección confirmada por el marcador.");
+    }
     if (user.rol === "trabajador") {
       const workerName =
         `${user.nombre} ${user.apellido}`.trim();
@@ -1214,6 +1248,7 @@ export async function persistWorkflowInspection(
     const savedInspection =
       await insertInspection(snapshot);
 
+    verifyPersistenceSession();
     return {
       inspection: savedInspection,
       resultado: "creada",

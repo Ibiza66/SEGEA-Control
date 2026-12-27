@@ -19,7 +19,6 @@ import { Notification } from "../../src/types/notification";
 import {
   loadVehicles,
   getVehiclesWithMaintenanceAlerts,
-  PREVENTIVE_NOTICE_KM,
 } from "../../src/services/vehicle.service";
 
 import { getCurrentUser } from "../../src/services/auth.service";
@@ -206,7 +205,7 @@ export default function NotificationsTab() {
                 </Text>
 
                 {maintenanceAlerts.map(
-                  ({ vehicle, maintenance, avisoAnterior }) => {
+                  ({ vehicle, maintenance }) => {
                     const critical =
                       maintenance.estado === "Vencida" ||
                       maintenance.estado === "Requerida";
@@ -215,7 +214,8 @@ export default function NotificationsTab() {
                       ? "#DC2626"
                       : "#D97706";
 
-                    const title = avisoAnterior ? "Aviso preventivo anterior"
+                    const title = maintenance.situacion === "limite_superado" ? "Límite de tolerancia superado"
+                      : maintenance.situacion === "tolerancia_condicionada" ? "Tolerancia condicionada"
                       : maintenance.estado === "Sin configurar" ? "Verificar programación"
                       : maintenance.estado === "Vencida"
                         ? "Mantención vencida"
@@ -268,7 +268,7 @@ export default function NotificationsTab() {
                             { color },
                           ]}
                         >
-                          {avisoAnterior ? `Fuera del aviso de ${PREVENTIVE_NOTICE_KM} km` : maintenance.estado}
+                          {maintenance.estado}
                         </Text>
 
                         <Text style={styles.cardText}>

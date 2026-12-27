@@ -8,6 +8,54 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F06 · Consolidación de avisos y tareas preventivas desde `eea4159`
+
+**Consolidación técnicamente aprobada.** La revisión final de D01 a D04 confirmó en las pruebas la unicidad de referencias, la confidencialidad de los resultados, la protección del odómetro y la recuperación sin duplicar tareas ni perder vínculos confirmados. Se repitieron los 626 casos distintos y las 1.218 ejecuciones descritas abajo, incluidas las 31 regresiones de D04. F06 integral y M5.7.6.6.7.4 siguen abiertas. Quedan pendientes la validación física agrupada en Android y las garantías transaccionales que requieren integración con el backend.
+
+### D04 · Vigencia del marcador durante la sincronización
+
+**Reproducción.** Antes del ajuste fallaron 15 de los primeros 16 casos nuevos. La autorización podía quedar obsoleta en la cola y el vínculo no exigía la correspondencia completa con el original. El cambio de sesión durante la escritura ya estaba protegido.
+
+**Corrección.** El [almacenamiento del flujo](mobile/src/services/inspectionWorkflowStorage.service.ts) compara el marcador persistido con la copia esperada, incluido el intento. El servicio de tareas revalida al obtener turno, antes de escribir y antes de confirmar el resultado. Comprueba sesión, responsable, etapa, referencias únicas y correspondencia con la inspección original, incluidos kilometraje, respuestas, fotografías y evidencias F05 y F09. Se mantienen D01 a D03. Las comprobaciones del marcador liberan su cola antes de continuar con otros servicios.
+
+**Auditoría relacionada.** Se protegió también la escritura del odómetro ante la desaparición del marcador durante la lectura vehicular. La recuperación comprueba el vínculo ya confirmado, rechaza tareas manuales o referencias ambiguas y evita repetir la sincronización de una etapa superada. Un cambio posterior de meta conserva el vínculo original. La retirada del marcador exige que siga correspondiendo al mismo intento.
+
+**Pruebas automatizadas.** Se añadieron 31 regresiones en [preventiveMaintenance.integration.test.cjs](mobile/scripts/tests/preventiveMaintenance.integration.test.cjs). Pasaron 142 preventivas por zona. En America/Santiago pasaron 598 casos CJS y 28 de correctivas, incluidos en el total de 626 casos distintos. Se repitieron 296 casos en UTC y 296 en Asia/Tokyo, con 1.218 ejecuciones satisfactorias en total. TypeScript sin errores, ESLint sin errores y con 10 advertencias. Git diff --check sin errores.
+
+**Límites y validación pendiente.** AsyncStorage carece de transacciones entre colecciones. Una sustitución idéntica es indistinguible y puede haber cambios entre la última lectura y la escritura. Si esta ya comenzó, puede persistir aunque se descarte su confirmación. Al recuperar se vuelve a validar y se reutiliza la tarea compatible. El check-in visible sigue separado del coordinador. Queda pendiente validar en Android los reintentos, el reingreso, la conservación de tareas y la recuperación cuando esté integrada. Se mantienen las decisiones empresariales pendientes del bloque y la etapa abierta.
+
+### D03 · Aislamiento de resultados de la sincronización preventiva
+
+**Defecto reproducido.** La respuesta a un check-in propio incluía la tarea completa, incluso con responsable ajeno, observaciones y evidencias. La respuesta y la colección interna compartían referencias. Antes del ajuste fallaron 8 de las primeras 10 pruebas nuevas, incluidas las de aislamiento administrativo individual y por flota.
+
+**Corrección.** El [servicio de tareas](mobile/src/services/task.service.ts) aplica una salida común tras comprobar la continuidad de sesión. El check-in recibe únicamente un estado válido en un objeto independiente e inmutable. El [coordinador](mobile/src/services/inspectionWorkflow.service.ts) obtiene también el identificador para vincular la preventiva al marcador persistido en la etapa `kilometraje_procesado`, previa verificación de sesión, responsable autorizado, inspección y vehículo. Los reintentos posteriores conservan el vínculo. Administración recibe copias independientes con fechas de tipo Date. Se mantiene la respuesta nula cuando no corresponde una tarea abierta. El alcance se limita a los resultados de sincronización preventiva.
+
+**Validación automatizada.** Se agregaron 14 casos permanentes. La prueba de ceros iniciales de D02 verifica ahora el identificador en la tarea persistida y el estado en la respuesta del trabajador. Pasaron 595 casos distintos y 1.125 ejecuciones, con 595 en America/Santiago y 265 en cada una de UTC y Asia/Tokyo. Pasaron las 111 preventivas por zona, incluidas D01 y D02, y las 25 del coordinador en Santiago. TypeScript y git diff --check correctos. ESLint general sin errores y con 10 advertencias anteriores.
+
+**Android pendiente.** Verificar en la validación agrupada que el aviso del check-in no exponga datos de gestión de tareas nuevas, heredadas o asignadas, que no se reabran completadas y que administración conserve su vista. La recuperación se validó en simulación. Siguen pendientes la integración completa del coordinador y las decisiones de transición indicadas abajo. F06 y M5.7.6.6.7.4 permanecen abiertos.
+
+### Correcciones D01 y D02
+
+**D01.** La primera coincidencia de una inspección duplicada podía autorizar al trabajador según el orden almacenado. La consulta preventiva comprueba la unicidad sobre la colección persistida completa antes de evaluar procedencia, trabajador, vehículo y sesión. Rechaza referencias históricas o instantáneas contradictorias y devuelve un error común sin entregar registros ajenos. La recuperación comprueba también la unicidad antes de reutilizar una inspección.
+
+**D02.** Dos fichas con el mismo identificador podían generar objetivos distintos según el orden. Se exige una referencia textual exacta y única en la sincronización administrativa y desde check-in. Los ceros iniciales se conservan. Los alias numéricos o con espacios solo pueden impedir una asociación ambigua. La actualización del odómetro recarga la colección antes de escribir para conservar duplicados aparecidos después de abrir la ficha. Se mantiene el reintento sin escritura de una lectura ya registrada. Las consultas generales conservan su contrato.
+
+**Reproducción y regresión.** Antes de corregir los servicios, 18 de 93 casos preventivos fallaron por aceptar referencias que debían rechazarse. Otra prueba reprodujo después la sobrescritura desde una ficha desactualizada. Se incorporaron 27 casos al bloque previo de 554. Pasaron 581 casos distintos y 1.083 ejecuciones, con 581 en America/Santiago y 251 en cada una de UTC y Asia/Tokyo. Pasaron los 97 preventivos por zona. TypeScript y git diff --check correctos. ESLint general con cero errores y 10 advertencias previas.
+
+**Recuperación y validación pendiente.** Las pruebas con almacenamiento simulado conservaron las tareas y los duplicados y mantuvieron el marcador pendiente. Al restaurar externamente datos únicos en la prueba, el coordinador pudo continuar y generar una sola preventiva. No se implementó conciliación automática. Agregar a la validación agrupada en Android el cambio de sesión, el rechazo sin divulgar datos ajenos y los reintentos tras resolver referencias ambiguas en datos de prueba. No se realizaron pruebas físicas. Siguen vigentes los límites de concurrencia y las tres decisiones de transición descritas abajo.
+
+### Antecedentes del bloque antes de D01 y D02
+
+**Implementación en revisión.** [getPreventiveNotice](mobile/src/services/preventiveMaintenance.service.ts) reutiliza el cálculo de F06.2 para los avisos, el resultado del check-in y las tareas. La ventana de 600 km sustituye al umbral anterior sin alterar los datos del vehículo. Prioridad media entre 600 y 1 km restantes y alta desde la meta. Se distingue el exceso condicionado hasta 500 km del exceso superior. Si la lectura y el objetivo son verificables, una inconsistencia auxiliar mantiene la advertencia de regularización junto a la obligación detectable. Sin una lectura o meta válida no se genera tarea. Se conservan las referencias de calendario separadas.
+
+**Transición.** El [sincronizador](mobile/src/services/task.service.ts) reutiliza la clave de vehículo y objetivo. Las nuevas tareas llevan `criterioPreventivo: "km_600"`. Una automática anterior sin versión permanece identificada como heredada. Para la misma meta se conserva la tarea heredada, asignada o gestionada con su prioridad y descripción. La tarjeta distingue la lectura vigente de los datos registrados. Solo se actualizan preventivas nuevas pendientes sin gestión, con historial. No se reabren completadas ni se eliminan o fusionan registros. Los objetivos distintos conservan sus propias tareas y una nueva meta dentro de la ventana puede generar una distinta. No hay generación masiva al abrir una pantalla.
+
+**Permisos y límites.** La sincronización de flota exige administración. El trabajador sincroniza desde su check-in persistido con identidad y vehículo coincidentes. Se comprueba la continuidad de sesión. La cola local serializa las tareas, sin transacción conjunta con vehículos ni coordinación entre dispositivos. Una escritura ya iniciada puede persistir aunque cambie la sesión. Las claves contradictorias, varias abiertas para la misma meta o un objetivo abierto no verificable requieren revisión administrativa y pueden dejar la sincronización pendiente. Confirmar cómo conciliar duplicados previos, resolver tareas de metas sustituidas y tratar la reutilización de una meta completada. No se presupone autorización para cerrarlas ni reasignarlas.
+
+**Validación automatizada.** Pasaron 554 casos distintos, incluidos 23 adicionales. Se ejecutaron 554 en America/Santiago y 224 en cada una de UTC y Asia/Tokyo, con 70 preventivas por zona y 1.002 ejecuciones satisfactorias. Se adaptaron las expectativas de umbrales anteriores y los datos simulados del coordinador y V17 para mantener las comprobaciones de recuperación y aislamiento a 600 km. Se verificaron límites, cambios de objetivo, persistencia histórica, concurrencia, reintentos, fallos de escritura, permisos y reingreso. TypeScript y git diff --check correctos. ESLint sin errores y con 10 advertencias previas.
+
+**Validación agrupada pendiente en Android.** Contrastar avisos, tareas y check-in a 601, 600, 1 y 0 km restantes y 1, 499, 500 y 501 km de exceso. Verificar etiquetas heredadas, cambios de objetivo, asignación, cierre histórico, reapertura, reintentos, datos inconsistentes, roles, fechas separadas, calibraciones y correctivas. No se realizaron pruebas físicas. F06 y M5.7.6.6.7.4 siguen abiertos.
+
 ## F06 · Cobertura de programación preventiva desde `83cebb5`
 
 **Cobertura técnicamente aprobada.** El inventario administrativo muestra la cobertura por ficha y permite filtrar pendientes junto con la búsqueda. El contador corresponde a toda la flota cargada. El detalle y el formulario identifican los campos por regularizar. Se conserva la edición por administrador y la comparación con la programación original antes de guardar.
@@ -47,7 +95,7 @@ El sincronizador conserva los criterios de 87b16a6 independientemente de las adv
 **Próximos bloques pendientes**
 
 1. Validar la identificación de pendientes y completar la programación real únicamente con datos autorizados. Confirmar la base del intervalo antes de proponer cálculos futuros.
-2. Validar la sustitución de los avisos heredados y la compatibilidad con las tareas existentes antes de retirarlos o cambiar su sincronización.
+2. Validar en dispositivo la transición a 600 km y confirmar el tratamiento administrativo de tareas anteriores y referencias ambiguas.
 3. Registrar las tres verificaciones de tolerancia y su evidencia. Integrar con F07 el rechazo por exceso superior a 500 km cuando corresponda.
 4. Revisar certificados de taller, cierre preventivo y recuperación del historial, manteniendo la independencia de correctivas. Coordinar la comunicación por correo con la arquitectura de notificaciones.
 

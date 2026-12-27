@@ -4,10 +4,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { vehicles as initialVehicles } from "../data/vehicles";
 import { Vehicle } from "../types/Vehicle";
 import { Maintenance } from "../types/Maintenance";
-import { getCurrentUser } from "./auth.service";
+import { captureSessionCheck, getCurrentUser } from "./auth.service";
 import { isStoredInstant } from "../utils/dateFormatting";
 import {
-  getMaintenanceInfo, legacyMaintenanceInfo, preventivePlan, validatePreventivePlan,
+  getPreventiveNotice, preventivePlan, uniquePreventiveIndex, validatePreventivePlan,
 } from "./preventiveMaintenance.service";
 import {
   TECHNICAL_INSPECTION_VERSION,
@@ -22,7 +22,9 @@ import {
 } from "./technicalInspection.service";
 import type {
   InspectionMileageResult,
+  PendingInspectionWorkflow,
 } from "../types/InspectionWorkflow";
+import { assertCurrentWorkflow } from "./inspectionWorkflowStorage.service";
 
 import type { TechnicalInspectionEvidence } from "../types/Inspection";
 
@@ -224,6 +226,23 @@ async function restoreVehicles(verifySession?: () => void) {
 // Obtener copias independientes de los vehículos
 export function getVehicles(): Vehicle[] {
   return vehicles.map(cloneVehicle);
+}
+
+// La ausencia de almacenamiento no debe restaurar una ficha antigua en memoria.
+export function loadPreventiveVehicle(id: string) {
+  const verify = captureSessionCheck();
+  return runExclusive(async () => {
+    await restoreVehicles(verify);
+    verify();
+    const index = uniquePreventiveIndex(vehicles, id);
+    if (index < 0) throw new Error("Vehículo inexistente o con referencia ambigua.");
+    const vehicle = vehicles[index];
+    return {
+      id, marca: vehicle.marca, modelo: vehicle.modelo, patente: vehicle.patente,
+      proyectoId: vehicle.proyectoId, kilometraje: vehicle.kilometraje,
+      ...preventivePlan(vehicle),
+    };
+  });
 }
 
 // Buscar vehículo por ID sin exponer el original
@@ -496,15 +515,21 @@ export async function updateVehicleMileage(
   data: MileageUpdate
 ): Promise<Vehicle> {
   data = { ...data };
+  const verify = captureSessionCheck();
 
   return runExclusive(async () => {
-    const index = vehicles.findIndex(
-      (vehicle) =>
-        String(vehicle.id) === String(data.vehicleId)
-    );
+    verify();
+    // El reintento ya registrado no escribe. La preventiva vuelve a verificar
+    // el almacenamiento incluso si aquí no se necesita actualizar el odómetro.
+    const cached = vehicles[uniquePreventiveIndex(vehicles, data.vehicleId)];
+    if (!cached || cached.ultimaInspeccionKilometrajeId !== data.inspeccionId) {
+      await restoreVehicles(verify);
+      verify();
+    }
+    const index = uniquePreventiveIndex(vehicles, data.vehicleId);
 
     if (index === -1) {
-      throw new Error("Vehículo no encontrado.");
+      throw new Error("Vehículo inexistente o con referencia ambigua.");
     }
 
     const vehicle = vehicles[index];
@@ -609,8 +634,11 @@ export interface InspectionMileageProcessingResult {
 }
 
 export async function processInspectionMileage(
-  inspectionId: string
+  inspectionId: string,
+  expected?: PendingInspectionWorkflow
 ): Promise<InspectionMileageProcessingResult> {
+  const verify = captureSessionCheck();
+  const pending: PendingInspectionWorkflow | undefined = expected && JSON.parse(JSON.stringify(expected));
   const initialUser = getCurrentUser();
 
   if (
@@ -627,6 +655,7 @@ export async function processInspectionMileage(
 
 
   return runExclusive(async () => {
+    verify();
     if (!inspectionId?.trim()) {
       throw new Error(
         "El identificador de inspección no es válido."
@@ -634,8 +663,15 @@ export async function processInspectionMileage(
     }
 
     // Cargar aquí para evitar un ciclo al capturar evidencia desde inspecciones.
-    const { loadInspections, getInspectionById } = await import("./inspection.service");
-    await loadInspections();
+    const { loadInspections, getInspectionById, verifyPreventiveCheckIn } = await import("./inspection.service");
+    verify();
+    if (pending) {
+      if (pending.inspection.id !== inspectionId) throw new Error("Inspección pendiente incompatible.");
+      await verifyPreventiveCheckIn(inspectionId, pending.inspection.vehicleId, pending.inspection);
+    } else {
+      await loadInspections();
+    }
+    verify();
 
     const user = getCurrentUser();
 
@@ -649,8 +685,7 @@ export async function processInspectionMileage(
       );
     }
 
-    const inspection =
-      getInspectionById(inspectionId);
+    const inspection = pending?.inspection ?? getInspectionById(inspectionId);
 
     if (!inspection) {
       throw new Error(
@@ -714,15 +749,13 @@ export async function processInspectionMileage(
       );
     }
 
-    const index = vehicles.findIndex(
-      (vehicle) =>
-        String(vehicle.id) ===
-        String(inspection.vehicleId)
-    );
+    await restoreVehicles(verify);
+    verify();
+    const index = uniquePreventiveIndex(vehicles, inspection.vehicleId);
 
     if (index === -1) {
       throw new Error(
-        "El vehículo asociado no existe."
+        "El vehículo asociado no existe o su referencia es ambigua."
       );
     }
 
@@ -828,6 +861,10 @@ export async function processInspectionMileage(
 
     // CASO E:
     // Procesar normalmente el kilometraje.
+    if (pending) {
+      await assertCurrentWorkflow(pending);
+      verify();
+    }
     const updatedVehicle: Vehicle = {
       ...vehicle,
 
@@ -850,16 +887,12 @@ export async function processInspectionMileage(
 
     try {
       await saveVehicles();
-
-      return {
-  vehicle: cloneVehicle(updatedVehicle),
-  resultado: "actualizado",
-};
     } catch (error) {
       vehicles[index] = vehicle;
-
       throw error;
     }
+    verify();
+    return { vehicle: cloneVehicle(updatedVehicle), resultado: "actualizado" };
   });
 }
 
@@ -868,16 +901,7 @@ export async function processInspectionMileage(
 // Obtener vehículos con alertas de mantención
 export function getVehiclesWithMaintenanceAlerts() {
   return vehicles
-    .map((vehicle) => {
-      const info = getMaintenanceInfo(vehicle);
-      const legacy = info.situacion === "vigente" && legacyMaintenanceInfo(vehicle).estado === "Por vencer";
-      return {
-        vehicle: cloneVehicle(vehicle),
-        avisoAnterior: legacy,
-        maintenance: legacy ? { ...info, estado: "Por vencer" as const,
-          mensaje: `Aviso del umbral anterior. ${info.mensaje}` } : info,
-      };
-    })
+    .map(vehicle => ({ vehicle: cloneVehicle(vehicle), maintenance: getPreventiveNotice(vehicle) }))
     .filter(
       ({ maintenance }) =>
         maintenance.situacion === "datos_invalidos" ||
