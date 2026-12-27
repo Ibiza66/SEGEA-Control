@@ -40,6 +40,7 @@ export interface Vehicle {
   // Vencimientos y fechas programadas
   // Proyección para los consumidores de Date. Puede faltar en registros incompletos.
   revisionTecnica?: Date;
+  precisionRevisionTecnica?: "diaria" | "mensual";
   origenRevisionTecnica?: "selector" | "semilla-utc";
   mantencion: Date;
   permisoCirculacion?: string;

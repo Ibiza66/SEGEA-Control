@@ -1,6 +1,6 @@
 import { getEquipments, loadEquipments } from "./equipment.service";
 import { getVehicles, getVehicleTechnicalInspectionValidity, loadVehicles } from "./vehicle.service";
-import { localCalendarDate } from "./technicalInspection.service";
+import { inspectionNotice, INSPECTION_NOTICE_DAYS, localCalendarDate } from "./technicalInspection.service";
 import { Notification } from "../types/notification";
 
 function daysBetween(date: Date) {
@@ -33,11 +33,12 @@ export async function getNotifications(): Promise<Notification[]> {
     // Revisión técnica
     const { diasRestantes } = getVehicleTechnicalInspectionValidity(vehicle.id, today);
 
-    if (diasRestantes === null || diasRestantes <= 30) {
+    if (diasRestantes === null || diasRestantes <= INSPECTION_NOTICE_DAYS) {
+      const notice = inspectionNotice(diasRestantes);
       const revision = {
         id: `${vehicle.id}-revision`,
         title: "Revisión técnica",
-        description: vehicle.patente,
+        description: notice ? `${vehicle.patente} · ${notice}` : vehicle.patente,
         icon: "🚗",
       };
       if (diasRestantes === null) {

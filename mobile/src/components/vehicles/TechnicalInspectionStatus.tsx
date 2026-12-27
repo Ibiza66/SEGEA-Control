@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useSyncExternalStore } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
-import { localCalendarDate } from "../../services/technicalInspection.service";
+import { inspectionNotice, localCalendarDate } from "../../services/technicalInspection.service";
 import { captureTechnicalInspectionEvidence } from "../../services/vehicle.service";
 import { Theme } from "../../theme/theme";
 import type { TechnicalInspectionEvidence } from "../../types/Inspection";
@@ -73,6 +73,7 @@ function StatusPanel({ evidence, historical }: {
   historical: boolean;
 }) {
   const summary = technicalInspectionSummary(evidence);
+  const notice = historical ? undefined : inspectionNotice(evidence?.diasRestantes);
   const { color, icon } = tones[summary.tone];
   return (
     <View style={[styles.panel, { borderLeftColor: color }]}>
@@ -84,6 +85,7 @@ function StatusPanel({ evidence, historical }: {
         <Text style={[styles.label, { color }]}>{summary.label}</Text>
       </View>
       <Text style={styles.description}>{summary.message}</Text>
+      {notice && <Text style={styles.notice}>{notice}</Text>}
       {historical && evidence && (
         <Text style={styles.caption}>{evidenceDetails(evidence)}</Text>
       )}
@@ -104,4 +106,5 @@ const styles = StyleSheet.create({
   caption: { color: Theme.colors.textSecondary, fontSize: Theme.typography.bodySmall },
   label: { flex: 1, fontWeight: "700", fontSize: Theme.typography.body },
   description: { color: Theme.colors.text, fontSize: Theme.typography.bodySmall },
+  notice: { color: tones.today.color, fontWeight: "700", fontSize: Theme.typography.body },
 });

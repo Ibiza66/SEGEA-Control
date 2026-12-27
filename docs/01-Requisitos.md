@@ -31,7 +31,7 @@ Se deben distinguir el estado administrativo del vehículo, la vigencia document
 
 Las [reglas empresariales de SEGEA](Reglas-Empresariales-SEGEA.md) consolidan los criterios internos confirmados y las decisiones aún abiertas. Su integración sigue pendiente.
 
-- **F05.** Para nuevos vencimientos mensuales, la revisión técnica rige hasta fin de mes. Conservar la precisión y evidencia histórica. Advertir con antelación y facilitar la comunicación con jefatura. El vencimiento exige rechazo automático y correo a la administradora de contrato.
+- **F05. Implementación parcial.** Los nuevos vencimientos se ingresan por mes y año y rigen hasta el último día inclusive. Se conservan las fechas diarias y las evidencias históricas. Los avisos locales indican los días restantes y recuerdan informar a jefatura desde 30 días antes, como aproximación provisional al mes solicitado. Quedan pendientes el correo preestablecido, el rechazo automático por vencimiento y el correo a la administradora de contrato.
 - **F06.** Cada vehículo requiere programación preventiva por kilometraje, aviso desde 600 km antes, tolerancia condicionada hasta 500 km de exceso y certificado de taller. Las correctivas son independientes.
 - **F07.** Aplicar las diez causas de rechazo documentadas, incluido superar los 500 km de exceso. El trabajador debe informar inmediatamente y seleccionar otro vehículo adecuado. Una aprobación humana no puede anular un incumplimiento crítico.
 

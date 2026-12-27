@@ -7,6 +7,8 @@ import { Maintenance } from "../types/Maintenance";
 import { getCurrentUser } from "./auth.service";
 import {
   TECHNICAL_INSPECTION_VERSION,
+  MONTHLY_INSPECTION_VERSION,
+  lastInspectionDay,
   getTechnicalInspectionValidity,
   isCivilDate,
   isSerializedInstant,
@@ -72,12 +74,22 @@ function projectRevision(raw: unknown): Date | undefined {
   return isSerializedInstant(raw) ? new Date(raw) : undefined;
 }
 
-function selectedRevision(day: string) {
-  if (!isCivilDate(day)) throw new Error("Fecha de revisión técnica inválida.");
+// Solo los registros etiquetados admiten un mes sin día.
+function documentaryDay(raw: unknown, precision: Vehicle["precisionRevisionTecnica"]) {
+  if (precision === "mensual") return lastInspectionDay(raw);
+  if (precision !== undefined && precision !== "diaria") return;
+  return isCivilDate(raw) ? raw : undefined;
+}
+
+function selectedRevision(value: string) {
+  const precision: Vehicle["precisionRevisionTecnica"] = isCivilDate(value) ? "diaria" : "mensual";
+  const day = documentaryDay(value, precision);
+  if (!day) throw new Error("Fecha de revisión técnica inválida.");
   return {
     revisionTecnica: projectRevision(day),
+    precisionRevisionTecnica: precision,
     origenRevisionTecnica: "selector" as const,
-    [rawRevision]: day,
+    [rawRevision]: value,
   };
 }
 
@@ -195,7 +207,9 @@ async function restoreVehicles(verifySession?: () => void) {
       (vehicle) => ({
         ...vehicle,
         [rawRevision]: vehicle.revisionTecnica,
-        revisionTecnica: projectRevision(vehicle.revisionTecnica),
+        revisionTecnica: projectRevision(vehicle.precisionRevisionTecnica === undefined
+          ? vehicle.revisionTecnica
+          : documentaryDay(vehicle.revisionTecnica, vehicle.precisionRevisionTecnica)),
         mantencion: new Date(vehicle.mantencion),
       })
     );
@@ -235,6 +249,11 @@ function evaluateDocument(
   reference: DocumentaryDate
 ): TechnicalInspectionValidity {
   const raw = rawRevision in vehicle ? vehicle[rawRevision] : vehicle.revisionTecnica;
+  if (vehicle.precisionRevisionTecnica !== undefined && raw != null && raw !== "") {
+    const day = documentaryDay(raw, vehicle.precisionRevisionTecnica);
+    return day ? getTechnicalInspectionValidity(day, reference)
+      : { estado: "Fecha inválida", diasRestantes: null };
+  }
   if (raw != null && typeof raw !== "string" && !(raw instanceof Date)) {
     return { estado: "Fecha inválida", diasRestantes: null };
   }
@@ -260,14 +279,21 @@ export function captureTechnicalInspectionEvidence(
   const result = evaluateDocument(vehicle, diaEvaluacion);
   const raw = vehicle[rawRevision];
   const source = vehicle.origenRevisionTecnica;
+  const day = documentaryDay(raw, vehicle.precisionRevisionTecnica);
+  const monthly = vehicle.precisionRevisionTecnica === "mensual";
   return Object.freeze({
-    fechaDocumental: isCivilDate(raw) ? raw : null,
+    fechaDocumental: day ?? null,
+    ...(day && result.diasRestantes !== null ? {
+      precision: monthly ? "mensual" as const : "diaria" as const,
+      diasRestantes: result.diasRestantes,
+      ...(monthly && typeof raw === "string" ? { mesDocumental: raw } : {}),
+    } : {}),
     estado: result.estado,
     fechaEvaluacion: at.toISOString(),
     diaEvaluacion,
     ...(source === "selector" || source === "semilla-utc" ? { procedencia: source } : {}),
     ...(result.estado === "Sin información" ? { motivo: result.motivo } : {}),
-    versionCalculo: TECHNICAL_INSPECTION_VERSION,
+    versionCalculo: monthly ? MONTHLY_INSPECTION_VERSION : TECHNICAL_INSPECTION_VERSION,
   });
 }
 
@@ -307,14 +333,14 @@ export function captureStoredInspectionEvidence(
   });
 }
 
-export async function addVehicle(vehicle: Vehicle, selectedDay?: string) {
+export async function addVehicle(vehicle: Vehicle, selection?: string) {
   // Validar permisos antes de ingresar a la cola.
   const initialUserId =
     requireVehicleAdministrator().id;
 
   // Proteger los datos recibidos.
   const snapshot: StoredVehicle = cloneVehicle(vehicle);
-  if (selectedDay !== undefined) Object.assign(snapshot, selectedRevision(selectedDay));
+  if (selection !== undefined) Object.assign(snapshot, selectedRevision(selection));
 
   return runExclusive(async () => {
     // Verificar identidad y permisos al ejecutar.
@@ -345,7 +371,7 @@ export async function addVehicle(vehicle: Vehicle, selectedDay?: string) {
 
 
 // Actualizar vehículo
-export async function updateVehicle(vehicle: Vehicle, selectedDay?: string) {
+export async function updateVehicle(vehicle: Vehicle, selection?: string) {
   // Validar permisos antes de ingresar a la cola.
   const initialUserId =
     requireVehicleAdministrator().id;
@@ -366,9 +392,12 @@ export async function updateVehicle(vehicle: Vehicle, selectedDay?: string) {
     }
 
     const previous = vehicles[index];
-    // Conservar el original de procedencia desconocida al sustituirlo por primera vez.
-    const preserveLegacy = selectedDay !== undefined &&
-      !previous.origenRevisionTecnica && !("revisionTecnicaHeredada" in previous);
+    // Conservar también la fecha diaria original al renovar por mes.
+    const renewal = selection === undefined ? undefined : selectedRevision(selection);
+    const changingToMonth = renewal?.precisionRevisionTecnica === "mensual" &&
+      previous.precisionRevisionTecnica !== "mensual";
+    const preserveLegacy = renewal !== undefined && !("revisionTecnicaHeredada" in previous) &&
+      (!previous.origenRevisionTecnica || changingToMonth);
 
     // Conservar el kilometraje y su trazabilidad.
     vehicles[index] = {
@@ -380,10 +409,11 @@ export async function updateVehicle(vehicle: Vehicle, selectedDay?: string) {
           : previous.revisionTecnica?.toJSON(),
       } : {}),
       // Un formulario desactualizado no debe revertir una renovación posterior.
-      ...(selectedDay === undefined ? {
+      ...(renewal ?? {
         revisionTecnica: previous.revisionTecnica,
+        precisionRevisionTecnica: previous.precisionRevisionTecnica,
         origenRevisionTecnica: previous.origenRevisionTecnica,
-      } : selectedRevision(selectedDay)),
+      }),
 
       kilometraje: previous.kilometraje,
 

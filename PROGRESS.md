@@ -8,6 +8,18 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F05 · Ampliación documental mensual desde `195cb07`
+
+**Adaptación mensual técnicamente aprobada.** Sigue pendiente la [validación física agrupada en Android](docs/Validacion-F05.md). La validación del 25/12/2026 conserva su alcance diario original. F05 integral permanece abierto hasta implementar el rechazo operacional correspondiente y resolver las notificaciones por correo. M5.7.6.6.7.4 sigue abierta.
+
+**Revisión final.** Se repitieron las 792 ejecuciones con éxito. Una comprobación adicional en memoria, fuera del conteo de la suite, contrastó los 4.800 meses del ciclo 2000–2399 con el calendario UTC de JavaScript. En todos coincidieron el último día válido, el estado «Vence hoy» y el primer día vencido.
+
+El selector anterior exigía un día. El formulario ahora acepta mes y año opcionales, valida ambos y anticipa el último día de vigencia. Una edición en blanco conserva el valor anterior. El [contrato de persistencia](docs/03-BaseDeDatos.md) distingue la precisión mensual explícita del día civil anterior. Se conserva la evidencia original de cada inspección, incluidos los reintentos. La ficha, la selección de check-in y el checklist comparten el estado documental. El cálculo usa días civiles locales.
+
+Los avisos mantienen provisionalmente **30 días** como aproximación al mes solicitado por SEGEA. Se muestran los días restantes y la indicación de informar a jefatura. Sin plazos ficticios ante información insuficiente. Quedan pendientes el rechazo operacional en F07 y los correos mediante la futura arquitectura de notificaciones. Sin cambios en F06 ni en otros hallazgos.
+
+**Comprobaciones.** 19 casos nuevos y 465 anteriores aprobados. 484 casos distintos y 792 ejecuciones satisfactorias, con 154 casos temporales por zona en America/Santiago, UTC y Asia/Tokyo. Se probó el formulario TSX con componentes simulados y la persistencia con AsyncStorage simulado. TypeScript y ESLint de los nueve archivos móviles sin incidencias. ESLint general sin errores y con 10 advertencias anteriores. Diff sin errores. Sin pruebas físicas en este bloque.
+
 ## F13 · Identidad del responsable de la revisión humana desde `d633333`
 
 **F13 técnicamente aprobada.** Validación física agrupada en Android pendiente. M5.7.6.6.7.4 sigue abierta.

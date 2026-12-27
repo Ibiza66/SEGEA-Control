@@ -19,7 +19,8 @@ import { router } from "expo-router";
 
 import { addVehicle, updateVehicle, getVehicleById, getMaintenanceInfo } from "../../services/vehicle.service";
 import { getCurrentUser } from "../../services/auth.service";
-import { localCalendarDate } from "../../services/technicalInspection.service";
+import { inspectionMonthInput, lastInspectionDay } from "../../services/technicalInspection.service";
+import TechnicalInspectionStatus from "./TechnicalInspectionStatus";
 import { syncVehicleMaintenanceTask } from "../../services/task.service";
 import { Vehicle, VehicleStatus } from "../../types/Vehicle";
 
@@ -55,16 +56,15 @@ export default function VehicleForm({
     vehicle?.estado ?? "Activo"
   );
 
-  const [selectedRevision, setSelectedRevision] = useState<string>();
-  const revisionTecnica = selectedRevision
-    ? new Date(selectedRevision + "T12:00:00")
-    : vehicle?.revisionTecnica;
+  const [revisionMonth, setRevisionMonth] = useState("");
+  const [revisionYear, setRevisionYear] = useState("");
+  const selectedRevision = inspectionMonthInput(revisionMonth, revisionYear);
+  const expiry = lastInspectionDay(selectedRevision);
 
   const [mantencion, setMantencion] = useState(
     vehicle?.mantencion ?? new Date()
   );
 
-  const [mostrarRevision, setMostrarRevision] = useState(false);
   const [mostrarMantencion, setMostrarMantencion] = useState(false);
 
   const [observaciones, setObservaciones] = useState(
@@ -161,6 +161,10 @@ export default function VehicleForm({
       Alert.alert("Configuración incompleta", "Ingrese tanto la próxima mantención como el umbral de alerta, o deje ambos vacíos.");
       return;
     }
+    if (selectedRevision === null) {
+      Alert.alert("Revisión técnica", "Ingrese un mes del 1 al 12 y un año de cuatro dígitos.");
+      return;
+    }
     const nuevoVehiculo: Vehicle = {
       id: vehicle?.id ?? `VH-${Date.now()}`,
       nfcId: vehicle?.nfcId ?? "",
@@ -175,7 +179,6 @@ export default function VehicleForm({
       kilometrajeProximaMantencion: proxima,
       umbralAlertaMantencionKm: alerta,
       estado,
-      revisionTecnica,
       mantencion,
       observaciones,
       foto,
@@ -371,45 +374,17 @@ export default function VehicleForm({
             ]}
           />
 
-          <Text style={styles.label}>
-            Próxima revisión técnica
+          {actual && <TechnicalInspectionStatus vehicleId={actual.id} />}
+          <Text style={styles.label}>Nuevo vencimiento de revisión técnica</Text>
+          <Text style={styles.hint}>
+            {actual ? "Deje ambos campos vacíos para conservar el registro actual."
+              : "Si desconoce el vencimiento, deje ambos campos vacíos."}
           </Text>
-
-          <Pressable
-            style={styles.dateButton}
-            onPress={() => setMostrarRevision(true)}
-          >
-            <Ionicons
-              name="calendar-outline"
-              size={22}
-              color={Theme.colors.primary}
-            />
-
-            <Text style={styles.dateText}>
-              {revisionTecnica?.toLocaleDateString("es-CL") ?? "Sin registrar"}
-            </Text>
-
-            <Ionicons
-              name="chevron-down"
-              size={18}
-              color={Theme.colors.textSecondary}
-            />
-          </Pressable>
-
-          {mostrarRevision && (
-            <DateTimePicker
-              value={revisionTecnica ?? new Date()}
-              mode="date"
-              display="default"
-              onChange={(event, date) => {
-                setMostrarRevision(false);
-
-                if (event.type === "set" && date && Number.isFinite(date.getTime())) {
-                  setSelectedRevision(localCalendarDate(date));
-                }
-              }}
-            />
-          )}
+          <AppInput label="Mes de vencimiento" placeholder="MM" keyboardType="number-pad"
+            value={revisionMonth} onChangeText={setRevisionMonth} maxLength={2} />
+          <AppInput label="Año de vencimiento" placeholder="AAAA" keyboardType="number-pad"
+            value={revisionYear} onChangeText={setRevisionYear} maxLength={4} />
+          {expiry && <Text style={styles.hint}>Último día de vigencia: {expiry.split("-").reverse().join("/")}</Text>}
 
           <Text style={styles.label}>
             Próxima mantención

@@ -69,6 +69,9 @@ export interface ChecklistResult {
 
 export type TechnicalInspectionEvidence = Readonly<{
   fechaDocumental: string | null;
+  precision?: "diaria" | "mensual";
+  mesDocumental?: string;
+  diasRestantes?: number;
   estado: "Vigente" | "Vence hoy" | "Vencida" | "Sin información" | "Fecha inválida";
   fechaEvaluacion: string;
   diaEvaluacion: string;

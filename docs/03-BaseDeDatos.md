@@ -32,6 +32,20 @@ Los [tipos móviles](../mobile/src/types/) describen las siguientes relaciones l
 - `Member` identifica a un miembro operativo. `User` identifica una cuenta autenticada. No existe una vinculación completa para derivar la bandeja personal del trabajador desde las asignaciones.
 - `EquipmentInspection` mantiene una relación con el equipo. Desde F11, el formulario guarda `inspector` como cadena vacía en las nuevas inspecciones. Los nombres anteriores se conservan con rol no confirmado.
 
+## Revisión técnica vehicular · F05
+
+El [servicio vehicular](../mobile/src/services/vehicle.service.ts) conserva el valor original de `revisionTecnica` en AsyncStorage. El objeto `Date` que reciben los consumidores antiguos es una proyección local. El cálculo documental usa el valor persistido y el día civil local de evaluación.
+
+| Dato almacenado | Interpretación |
+| --- | --- |
+| `2028-02` con `precisionRevisionTecnica: "mensual"` | Febrero de 2028. Último día válido el 29 de febrero. |
+| `2028-02-10` con precisión `diaria` o sin etiqueta previa | Vencimiento exacto el 10 de febrero. |
+| Mes sin etiqueta, precisión incompatible, instante sin calendario acreditado, ausencia o dato inválido | Verificación pendiente, sin días calculados. |
+
+Una edición sin selección conserva el valor y su precisión. La primera sustitución de un dato de origen desconocido o de una fecha diaria por un mes conserva el original en `revisionTecnicaHeredada` si el campo está libre. Es un respaldo del primer valor, no un historial de todas las renovaciones.
+
+En las nuevas capturas verificables, `evidenciaRevisionTecnica` incluye `precision`, `fechaDocumental` efectiva y `diasRestantes` al enviar. El cálculo mensual v2.0 conserva además `mesDocumental` en formato AAAA-MM. El cálculo diario sigue en v1.0. La fecha de evaluación, procedencia conocida y versión pertenecen a cada inspección. Las evidencias anteriores permanecen sin completar ni recalcular.
+
 ## Identidad vehicular de la inspección · F09.4
 
 En [Inspection](../mobile/src/types/Inspection.ts), `identidadVehicular?: InspectionVehicleIdentity` es evidencia original de la inspección. Se serializa en `inspections` y, en el coordinador, antes en `pending_inspection_workflow_v1.inspection`. Se conserva la versión del marcador y no se migran registros anteriores.

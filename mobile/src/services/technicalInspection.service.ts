@@ -1,6 +1,29 @@
 import type { TechnicalInspectionEvidence } from "../types/Inspection";
 
 export const TECHNICAL_INSPECTION_VERSION = "1.0";
+export const MONTHLY_INSPECTION_VERSION = "2.0";
+// Aproximación provisional al mes de anticipación solicitado por SEGEA.
+export const INSPECTION_NOTICE_DAYS = 30;
+export function inspectionNotice(days?: number | null) {
+  if (days == null || days < 0 || days > INSPECTION_NOTICE_DAYS) return;
+  return days === 0 ? "Informe hoy a jefatura del vencimiento."
+    : "Informe a jefatura del próximo vencimiento.";
+}
+
+export function lastInspectionDay(month: unknown): string | undefined {
+  if (typeof month !== "string" || !/^\d{4}-\d{2}$/.test(month)) return;
+  return [31, 30, 29, 28].map(day => `${month}-${day}`).find(isCivilDate);
+}
+
+// Vacío conserva el registro actual. Una selección parcial o inválida impide guardar.
+export function inspectionMonthInput(month: string, year: string): string | undefined | null {
+  if (!month && !year) return;
+  const value = `${year}-${month.padStart(2, "0")}`;
+  if (!/^\d{1,2}$/.test(month) || !lastInspectionDay(value)) {
+    return null;
+  }
+  return value;
+}
 
 // Una fecha civil no tiene hora. Para un instante se requiere conocer
 // cómo se registró el día (semillas UTC o selector local del dispositivo).
