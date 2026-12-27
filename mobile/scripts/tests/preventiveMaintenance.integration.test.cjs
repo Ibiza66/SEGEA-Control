@@ -286,10 +286,7 @@ test("El calendario conserva días civiles y separa los avisos de revisión téc
   }
 });
 
-async function createFromForm(eventType) {
-  await fixtures.seedWorkflowStorage({ vehicles: [], tasks: [] });
-  await session();
-  await vehicles.loadVehicles();
+function formHarness(vehicle) {
   const ts = require("typescript");
   const fileName = require.resolve("../../src/components/vehicles/VehicleForm.tsx");
   const { outputText } = ts.transpileModule(require("node:fs").readFileSync(fileName, "utf8"), {
@@ -328,15 +325,23 @@ async function createFromForm(eventType) {
       elements.push(node);
       visit(node.props.children);
     }
-    visit(exports.default({ mode: "create" }));
+    visit(exports.default({ mode: vehicle ? "edit" : "create", vehicle }));
     return {
       elements,
       change: (label, value) => elements.find(e => e.props.label === label).props.onChangeText(value),
       save: elements.find(e => e.type === "../ui/PrimaryButton").props.onPress,
     };
   }
+  return { render, alerts };
+}
+
+async function createFromForm(eventType, objective = "100000") {
+  await fixtures.seedWorkflowStorage({ vehicles: [], tasks: [] });
+  await session();
+  await vehicles.loadVehicles();
+  const { render, alerts } = formHarness();
   for (const [label, value] of Object.entries({ Patente: "AABB11", Marca: "Prueba", Modelo: "Test",
-    Año: "2020", Color: "Rojo", "Kilometraje inicial": "80000", "Kilometraje de próxima mantención": "100000" })) {
+    Año: "2020", Color: "Rojo", "Kilometraje inicial": "80000", "Kilometraje de próxima mantención": objective })) {
     render().change(label, value);
   }
   if (eventType) {
@@ -363,4 +368,77 @@ test("Alta con fecha confirmada · solo se guarda la selección explícita", asy
   assert.equal(record.mantencion, new Date(2026, 11, 25, 12).toISOString());
   await vehicles.loadVehicles();
   assert.equal(vehicles.getVehicleById(record.id).mantencion.toISOString(), record.mantencion);
+});
+
+test("El formulario exige corregir explícitamente una meta guardada como texto", async () => {
+  const original = await setup({ patente: "AA-BB-11", kilometrajeProximaMantencion: "99000" });
+  const { render, alerts } = formHarness(original);
+  render().change("Intervalo de mantención (km)", "8000");
+  await render().save();
+  assert.equal(alerts.pop(), "Mantención inválida");
+  assert.equal((await saved()).kilometrajeProximaMantencion, "99000");
+  render().change("Kilometraje de próxima mantención", "99000");
+  await render().save();
+  assert.equal(alerts.pop(), "Éxito");
+  assert.equal((await saved()).kilometrajeProximaMantencion, 99000);
+});
+
+test("Cobertura ausente en el alta sin objetivo ni valores supuestos", async () => {
+  const record = await createFromForm(undefined, "");
+  await vehicles.loadVehicles();
+  assert.equal(record.kilometrajeProximaMantencion, undefined);
+  assert.equal(record.intervaloMantencionKm, undefined);
+  const info = evaluate(vehicles.getVehicleById(record.id));
+  assert.equal(info.cobertura, "Ausente");
+  assert.equal(info.estado, "Sin configurar");
+});
+
+test("Cobertura incompleta identifica las lecturas y metas faltantes", () => {
+  for (const data of [{ intervaloMantencionKm: 10000 }, { kilometrajeUltimaMantencion: 500 }]) {
+    const info = evaluate({ ...data, kilometraje: 1000 });
+    assert.equal(info.cobertura, "Incompleta");
+    assert.match(info.mensaje, /próxima/);
+  }
+  assert.equal(evaluate(plan).cobertura, "Incompleta");
+  assert.match(evaluate({}).mensaje, /actual.*próxima/);
+});
+
+test("Una programación válida no garantiza vigencia ni aptitud", () => {
+  const info = evaluate({ kilometraje: 1501, kilometrajeProximaMantencion: 1000 });
+  assert.equal(info.cobertura, "Válida");
+  assert.equal(info.situacion, "limite_superado");
+  assert.equal("apto" in info, false);
+});
+
+test("El diagnóstico identifica los campos inválidos y ambos conflictos", () => {
+  const invalid = evaluate({ kilometraje: -1, kilometrajeProximaMantencion: "2000",
+    intervaloMantencionKm: 0, kilometrajeUltimaMantencion: -2 });
+  assert.equal(invalid.cobertura, "Inconsistente");
+  assert.match(invalid.mensaje, /actual.*próxima.*última.*intervalo/);
+  const conflict = evaluate({ ...plan, kilometraje: 80000, kilometrajeProximaMantencion: 90000 });
+  assert.equal(conflict.cobertura, "Inconsistente");
+  assert.match(conflict.mensaje, /odómetro.*próxima/);
+});
+
+for (const previous of [undefined, "99000", 89000]) {
+  test("Regularización explícita y persistencia desde " + String(previous), async () => {
+    const original = await setup({ kilometrajeProximaMantencion: previous, ultimaMantencionId: "M-5" });
+    const before = await saved();
+    assert.notEqual(evaluate(original).cobertura, "Válida");
+    await change(original, { kilometrajeProximaMantencion: 99001 });
+    await vehicles.loadVehicles();
+    assert.equal(evaluate(vehicles.getVehicleById(original.id)).cobertura, "Válida");
+    await assert.rejects(change(original, { kilometrajeProximaMantencion: 99999 }), /programación preventiva cambió/);
+    assert.deepEqual(await saved(), { ...before, kilometrajeProximaMantencion: 99001 });
+  });
+}
+
+test("Trabajador, inspector y supervisor no pueden regularizar la ficha", async () => {
+  const original = await setup({ kilometrajeProximaMantencion: undefined });
+  const before = await saved();
+  for (const id of ["2", "3", "4"]) {
+    await session(id);
+    await assert.rejects(change(original, { kilometrajeProximaMantencion: 99001 }), /administrador/);
+    assert.deepEqual(await saved(), before);
+  }
 });

@@ -37,6 +37,11 @@ type VehicleFormProps = {
   vehicle?: Vehicle;
 };
 
+// Los valores heredados de otro tipo requieren corrección explícita.
+function planInput(value: unknown) {
+  return value == null ? "" : typeof value === "number" ? String(value) : "Dato inválido";
+}
+
 export default function VehicleForm({
   mode,
   vehicle,
@@ -72,17 +77,17 @@ export default function VehicleForm({
 
   const [foto, setFoto] = useState(vehicle?.foto ?? "");
 
-  const [ultimaKm, setUltimaKm] = useState(vehicle?.kilometrajeUltimaMantencion?.toString() ?? "");
-  const [intervaloKm, setIntervaloKm] = useState(vehicle?.intervaloMantencionKm?.toString() ?? "");
-  const [proximaKm, setProximaKm] = useState(vehicle?.kilometrajeProximaMantencion?.toString() ?? "");
+  const [ultimaKm, setUltimaKm] = useState(planInput(vehicle?.kilometrajeUltimaMantencion));
+  const [intervaloKm, setIntervaloKm] = useState(planInput(vehicle?.intervaloMantencionKm));
+  const [proximaKm, setProximaKm] = useState(planInput(vehicle?.kilometrajeProximaMantencion));
   const [dateChanged, setDateChanged] = useState(false);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const parseKm = (value: string): number | undefined => value.trim() === "" ? undefined : /^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value)) ? Number(value) : NaN;
   const actual = mode === "edit" && vehicle ? getVehicleById(vehicle.id) : undefined;
-  const planChanged = ultimaKm !== String(vehicle?.kilometrajeUltimaMantencion ?? "") ||
-    intervaloKm !== String(vehicle?.intervaloMantencionKm ?? "") ||
-    proximaKm !== String(vehicle?.kilometrajeProximaMantencion ?? "");
+  const planChanged = ultimaKm !== planInput(vehicle?.kilometrajeUltimaMantencion) ||
+    intervaloKm !== planInput(vehicle?.intervaloMantencionKm) ||
+    proximaKm !== planInput(vehicle?.kilometrajeProximaMantencion);
   const plan = {
     kilometrajeUltimaMantencion: parseKm(ultimaKm),
     intervaloMantencionKm: parseKm(intervaloKm),
@@ -189,8 +194,8 @@ export default function VehicleForm({
           ? { original: vehicle, plan: planChanged, fecha: dateChanged } : undefined);
       }
 
+      const savedVehicle = getVehicleById(nuevoVehiculo.id);
       try {
-        const savedVehicle = getVehicleById(nuevoVehiculo.id);
         if (!savedVehicle) {
           throw new Error("Vehículo guardado no encontrado.");
         }
@@ -207,7 +212,9 @@ export default function VehicleForm({
 
       Alert.alert(
         "Éxito",
-        mode === "create"
+        savedVehicle && getMaintenanceInfo(savedVehicle).estado === "Sin configurar"
+          ? "Vehículo guardado. Programación preventiva pendiente de regularización."
+          : mode === "create"
           ? "Vehículo registrado correctamente"
           : "Vehículo actualizado correctamente",
         [
@@ -431,7 +438,9 @@ export default function VehicleForm({
             <AppInput label="Kilometraje de última mantención" placeholder="40000" keyboardType="number-pad" value={ultimaKm} onChangeText={setUltimaKm} />
             <AppInput label="Intervalo de mantención (km)" placeholder="10000" keyboardType="number-pad" value={intervaloKm} onChangeText={setIntervaloKm} />
             <AppInput label="Kilometraje de próxima mantención" placeholder="50000" keyboardType="number-pad" value={proximaKm} onChangeText={setProximaKm} />
-            <Text style={styles.label}>{preview.estado === "Al dia" ? "Al día" : preview.estado}</Text>
+            <Text style={styles.label}>{preview.estado === "Sin configurar"
+              ? `Programación ${preview.cobertura.toLowerCase()} · Pendiente de regularización`
+              : preview.estado === "Al dia" ? "Al día" : preview.estado}</Text>
             <Text style={styles.hint}>{preview.mensaje}</Text>
           </View>
 

@@ -404,6 +404,14 @@ const realizarInspeccion = () => {
             </Text>
           </View>
           <Text style={styles.observation}>{maintenance.mensaje}</Text>
+          {canManageVehicles && maintenance.estado === "Sin configurar" && (
+            <Text style={styles.observation}>
+              Programación {maintenance.cobertura.toLowerCase()} · Pendiente de regularización.
+              {maintenance.kilometrajeActual === null
+                ? " Verifique primero la lectura del odómetro."
+                : " Use «Editar vehículo» para corregir el plan preventivo."}
+            </Text>
+          )}
           {progress !== null && (
             <View style={styles.progressSection}>
               <View style={styles.progressTrack}>

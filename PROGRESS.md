@@ -8,6 +8,18 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F06 · Cobertura de programación preventiva desde `83cebb5`
+
+**Cobertura técnicamente aprobada.** El inventario administrativo muestra la cobertura por ficha y permite filtrar pendientes junto con la búsqueda. El contador corresponde a toda la flota cargada. El detalle y el formulario identifican los campos por regularizar. Se conserva la edición por administrador y la comparación con la programación original antes de guardar.
+
+**Revisión final.** Se repitió la regresión completa. Una simulación adicional en memoria del listado, excluida del conteo, comprobó la búsqueda por patente, marca y modelo junto con el filtro. Al recuperar el foco tras corregir una de cuatro fichas, el contador pasó de tres a dos pendientes. Trabajador, inspector y supervisor quedaron sin filtro ni resumen administrativo.
+
+**Criterio técnico.** El cálculo de F06.2 distingue programación ausente (sin objetivo ni datos del ciclo), incompleta (falta la lectura o solo hay datos parciales sin meta), inconsistente (valores inválidos o contradictorios) y válida (lectura y meta explícitas con datos compatibles). Una programación válida puede estar vencida. El intervalo y la última intervención son opcionales. Se admite guardar sin objetivo y se advierte la regularización pendiente. Una lectura histórica inválida o ausente requiere verificación del odómetro fuera de la edición del plan. No se habilita su sobrescritura.
+
+**Pruebas automatizadas.** Pasaron 531 casos distintos, incluidos 9 nuevos y los 522 anteriores. De las 933 ejecuciones, 531 corresponden a America/Santiago y 201 a cada una de UTC y Asia/Tokyo, con 47 preventivas por zona. Se probó el formulario simulado, la regularización explícita, la restauración, los permisos y la edición desactualizada. TypeScript y git diff --check correctos. ESLint general sin errores y con 10 advertencias anteriores.
+
+**Validación agrupada pendiente en Android.** Comprobar contador, filtro y búsqueda combinados, legibilidad de tarjetas, navegación a edición, alta incompleta, corrección con objetivo verificado, retorno a la lista y reapertura. Revisar los cuatro roles, conflictos entre ediciones y conservación de historial y evidencias. No se realizaron pruebas físicas. La cobertura real depende de los datos de cada vehículo. F06 y M5.7.6.6.7.4 siguen abiertos.
+
 ## F06.2 · Control preventivo por kilometraje desde `87b16a6`
 
 **F06.2 técnicamente aprobada.** Se conserva F06.1 como auditoría previa. F06 y M5.7.6.6.7.4 siguen abiertos. La [planificación](docs/06-Roadmap.md) incorpora las [reglas confirmadas](docs/Reglas-Empresariales-SEGEA.md). No se asignan números nuevos a bloques pendientes.
@@ -34,7 +46,7 @@ El sincronizador conserva los criterios de 87b16a6 independientemente de las adv
 
 **Próximos bloques pendientes**
 
-1. Identificar vehículos sin objetivo y completar la programación con datos autorizados. Confirmar la base del intervalo antes de proponer cálculos futuros.
+1. Validar la identificación de pendientes y completar la programación real únicamente con datos autorizados. Confirmar la base del intervalo antes de proponer cálculos futuros.
 2. Validar la sustitución de los avisos heredados y la compatibilidad con las tareas existentes antes de retirarlos o cambiar su sincronización.
 3. Registrar las tres verificaciones de tolerancia y su evidencia. Integrar con F07 el rechazo por exceso superior a 500 km cuando corresponda.
 4. Revisar certificados de taller, cierre preventivo y recuperación del historial, manteniendo la independencia de correctivas. Coordinar la comunicación por correo con la arquitectura de notificaciones.

@@ -20,6 +20,7 @@ type Props = {
   estado: VehicleStatus;
   foto?: string;
   checkInVehicleId?: string;
+  preventiveSummary?: string;
   onPress: () => void;
 };
 
@@ -32,6 +33,7 @@ export default function VehicleCard({
   estado,
   foto,
   checkInVehicleId,
+  preventiveSummary,
   onPress,
 }: Props) {
   const estadoColor =
@@ -83,6 +85,7 @@ export default function VehicleCard({
         </View>
       </View>
 
+      {preventiveSummary && <Text style={styles.modelo}>{preventiveSummary}</Text>}
       {checkInVehicleId && <TechnicalInspectionStatus vehicleId={checkInVehicleId} />}
       <View style={styles.footer}>
         <View

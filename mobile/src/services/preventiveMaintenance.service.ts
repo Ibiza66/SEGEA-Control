@@ -13,6 +13,7 @@ type Reading = PreventivePlan & { kilometraje?: number | null };
 // rangos de exceso y explica por qué puede faltar un cálculo.
 export type MaintenanceStatus = "Al dia" | "Por vencer" | "Requerida" | "Vencida" | "Sin configurar";
 export interface MaintenanceInfo {
+  cobertura: "Válida" | "Ausente" | "Incompleta" | "Inconsistente";
   estado: MaintenanceStatus;
   situacion: "vigente" | "proxima" | "requerida" | "tolerancia_condicionada" | "limite_superado"
     | "sin_programacion" | "sin_lectura" | "datos_invalidos" | "datos_contradictorios";
@@ -47,22 +48,35 @@ export function getMaintenanceInfo(vehicle: Reading): MaintenanceInfo {
   const { kilometraje: actual, kilometrajeProximaMantencion: target,
     kilometrajeUltimaMantencion: last, intervaloMantencionKm: interval } = vehicle;
   const base = {
+    cobertura: "Válida" as const,
     kilometrajeActual: validKm(actual) ? actual : null,
     kilometrajeProgramado: validKm(target, 1) ? target : null,
   };
   const unknown = (situacion: MaintenanceInfo["situacion"], mensaje: string): MaintenanceInfo => ({
     ...base, estado: "Sin configurar", situacion, mensaje,
+    cobertura: situacion === "sin_lectura" ? "Incompleta"
+      : situacion === "sin_programacion"
+        ? last == null && interval == null ? "Ausente" : "Incompleta"
+        : "Inconsistente",
     kilometrosRestantes: null, kilometrosExcedidos: null,
   });
-  if ((actual != null && !validKm(actual)) || (target != null && !validKm(target, 1)) ||
-      (last != null && !validKm(last)) || (interval != null && !validKm(interval, 1))) {
-    return unknown("datos_invalidos", "Revise los kilometrajes y el intervalo de mantención.");
-  }
-  if (last != null && ((actual != null && last > actual) || (target != null && last >= target))) {
-    return unknown("datos_contradictorios", "La última mantención supera el odómetro o alcanza la próxima mantención.");
-  }
-  if (actual == null) return unknown("sin_lectura", "Falta registrar el kilometraje actual.");
-  if (target == null) return unknown("sin_programacion", "Falta programar la próxima mantención por kilometraje.");
+  const issues: string[] = [];
+  if (actual != null && !validKm(actual)) issues.push("Revise el kilometraje actual.");
+  if (target != null && !validKm(target, 1)) issues.push("Ingrese un kilometraje positivo para la próxima mantención.");
+  if (last != null && !validKm(last)) issues.push("Revise el kilometraje de la última mantención.");
+  if (interval != null && !validKm(interval, 1)) issues.push("Ingrese un intervalo positivo o deje el campo vacío.");
+  const invalid = issues.length > 0;
+  if (validKm(last) && validKm(actual) && last > actual)
+    issues.push("La última mantención supera el odómetro.");
+  if (validKm(last) && validKm(target, 1) && last >= target)
+    issues.push("La próxima mantención debe superar el kilometraje de la última.");
+  const inconsistent = issues.length > 0;
+  if (actual == null) issues.push("Falta registrar el kilometraje actual.");
+  if (target == null) issues.push("Falta programar la próxima mantención por kilometraje.");
+  if (invalid) return unknown("datos_invalidos", issues.join(" "));
+  if (inconsistent) return unknown("datos_contradictorios", issues.join(" "));
+  if (actual == null) return unknown("sin_lectura", issues.join(" "));
+  if (target == null) return unknown("sin_programacion", issues.join(" "));
 
   const remaining = target - actual;
   const km = Math.abs(remaining).toLocaleString("es-CL");

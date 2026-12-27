@@ -21,6 +21,7 @@ import { Theme } from "../../src/theme/theme";
 
 import {
   getVehicles,
+  getMaintenanceInfo,
   loadVehicles,
 } from "../../src/services/vehicle.service";
 
@@ -33,6 +34,7 @@ import { Vehicle } from "../../src/types/Vehicle";
 export default function VehiclesScreen() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [search, setSearch] = useState("");
+  const [pendingOnly, setPendingOnly] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -110,7 +112,12 @@ export default function VehiclesScreen() {
     router.push("/vehicles/create" as any);
   };
 
-  const filteredVehicles = vehicles.filter((vehicle) => {
+  const fleet = vehicles.map(vehicle => ({
+    vehicle,
+    plan: canManageVehicles ? getMaintenanceInfo(vehicle) : undefined,
+  }));
+  const pending = fleet.filter(({ plan }) => plan?.estado === "Sin configurar");
+  const filteredVehicles = (canManageVehicles && pendingOnly ? pending : fleet).filter(({ vehicle }) => {
     const text = search.toLowerCase().trim();
 
     return (
@@ -166,8 +173,22 @@ export default function VehiclesScreen() {
             </Text>
           ) : (
             <>
-              {filteredVehicles.map((vehicle) => (
+              {canManageVehicles && (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: pendingOnly }}
+                  onPress={() => setPendingOnly(value => !value)}
+                  style={styles.filter}
+                >
+                  <Ionicons name={pendingOnly ? "checkbox" : "square-outline"} size={22} color={Theme.colors.primary} />
+                  <Text style={styles.filterText}>Solo pendientes de regularización preventiva ({pending.length} de {fleet.length})</Text>
+                </Pressable>
+              )}
+              {filteredVehicles.map(({ vehicle, plan }) => (
                 <VehicleCard
+                  preventiveSummary={plan && (plan.estado === "Sin configurar"
+                    ? `Programación ${plan.cobertura.toLowerCase()} · ${plan.mensaje}`
+                    : `Programación válida · ${plan.mensaje}`)}
                   key={vehicle.id}
                   patente={vehicle.patente}
                   marca={vehicle.marca}
@@ -216,6 +237,8 @@ export default function VehiclesScreen() {
 }
 
 const styles = StyleSheet.create({
+  filter: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 12 },
+  filterText: { flex: 1, color: Theme.colors.text, fontWeight: "600" },
   container: {
     flex: 1,
     backgroundColor: "transparent",
