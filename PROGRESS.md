@@ -8,6 +8,20 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F06 · Controles de tolerancia desde `3825f35` · Aprobación técnica
+
+**Revisión definitiva.** Bloque técnicamente aprobado. Se repitieron los 645 casos distintos y las 1.275 ejecuciones descritas abajo, incluidos los 19 casos nuevos en las tres zonas. Se comprobó la compatibilidad con marcadores anteriores y la conservación de D01 a D04, F05 y F09. La revisión del formulario fue estática. F06 integral sigue abierta y la validación física agrupada sigue pendiente. Se mantienen las decisiones empresariales pendientes, incluida la base del siguiente intervalo.
+
+**Captura.** El [checklist vehicular](mobile/app/check-in/checklist/vehicle.tsx) compara la lectura ingresada con la meta explícita mediante el cálculo preventivo. De 1 a 500 km de exceso inclusive solicita el estado general sin selección inicial y reutiliza los niveles de aceite y refrigerante del checklist de 13 puntos. Cambiar de vehículo reinicia el formulario. Al cambiar la lectura o la meta y entrar, permanecer o salir de la ventana, se descartan las verificaciones afectadas y sus observaciones y fotos de borrador. El envío preparado conserva su copia.
+
+**Criterio de presentación y registro.** [El cálculo de controles](mobile/src/services/maintenanceTolerance.ts) conserva las condiciones literales. Una condición Mala o estado general desfavorable da resultado desfavorable. Solo dos niveles buenos y estado general favorable dan resultado favorable. Los demás casos quedan sin verificar, incluidos niveles con observaciones o no aplicables sin otra condición desfavorable. Las omisiones no equivalen a una respuesta explícita. Se pueden registrar resultados desfavorables y sin verificar. Este resumen no determina aptitud, revisión humana ni resultado automático. Fuera de la ventana no se añaden controles. El rechazo operacional sigue pendiente de F07.
+
+**Auditoría.** La preparación directa y la recuperable contrastan vehículo, lectura y meta con la ficha persistida en la misma lectura que F05 y F09. Se rechazan asociaciones ambiguas que afecten al control, cambios de contexto y niveles contradictorios. El servicio calcula la evidencia sin aceptar un resultado de la interfaz. Conserva las respuestas originales, el exceso y la meta al reintentar, recuperar o revisar. El marcador añade la meta solo cuando procede y comprueba la evidencia antes de recuperar. No se reconstruyen inspecciones antiguas. Se mantienen D01 a D04, los permisos y las limitaciones de AsyncStorage. La validación local no acredita autenticidad frente a una reescritura íntegra del almacenamiento ni ofrece transacciones entre colecciones.
+
+**Pruebas automatizadas.** [19 casos nuevos](mobile/scripts/tests/preventiveMaintenanceTolerance.integration.test.cjs) y 142 preventivos anteriores por zona. Una regresión de F09 detectó una propiedad ausente en disco pero presente con valor indefinido en memoria fuera de la ventana. Corregido sin cambiar la prueba. Resultado final de 645 casos distintos en America/Santiago y 315 repeticiones en cada una de UTC y Asia/Tokyo, 1.275 ejecuciones satisfactorias. TypeScript y git diff --check sin errores. ESLint con 10 advertencias previas y sin errores.
+
+**Android pendiente de validación agrupada.** Probar 0, 1, 499, 500 y 501 km de exceso, meta desconocida, campos sin preselección, teclado, desplazamiento, cambios de lectura, meta y vehículo, reinicio de fotos y observaciones de niveles, justificaciones, registro desfavorable o sin verificar y conservación tras reintento, reapertura y revisión. Comprobar que el guardado no comunica autorización de salida. No se ejecutaron pruebas físicas. F06 integral y M5.7.6.6.7.4 siguen abiertas.
+
 ## F06 · Consolidación de avisos y tareas preventivas desde `eea4159`
 
 **Consolidación técnicamente aprobada.** La revisión final de D01 a D04 confirmó en las pruebas la unicidad de referencias, la confidencialidad de los resultados, la protección del odómetro y la recuperación sin duplicar tareas ni perder vínculos confirmados. Se repitieron los 626 casos distintos y las 1.218 ejecuciones descritas abajo, incluidas las 31 regresiones de D04. F06 integral y M5.7.6.6.7.4 siguen abiertas. Quedan pendientes la validación física agrupada en Android y las garantías transaccionales que requieren integración con el backend.
@@ -96,7 +110,7 @@ El sincronizador conserva los criterios de 87b16a6 independientemente de las adv
 
 1. Validar la identificación de pendientes y completar la programación real únicamente con datos autorizados. Confirmar la base del intervalo antes de proponer cálculos futuros.
 2. Validar en dispositivo la transición a 600 km y confirmar el tratamiento administrativo de tareas anteriores y referencias ambiguas.
-3. Registrar las tres verificaciones de tolerancia y su evidencia. Integrar con F07 el rechazo por exceso superior a 500 km cuando corresponda.
+3. Verificaciones de tolerancia y evidencia técnicamente aprobadas, pendientes de validación física agrupada. Integrar con F07 el rechazo por exceso superior a 500 km cuando corresponda.
 4. Revisar certificados de taller, cierre preventivo y recuperación del historial, manteniendo la independencia de correctivas. Coordinar la comunicación por correo con la arquitectura de notificaciones.
 
 **Validación agrupada pendiente en Android.** Crear y editar con y sin objetivo, reiniciar, comprobar avisos anteriores y actuales, recorrer 601, 600, 1 y 0 km restantes y 1, 499, 500 y 501 km de exceso desde check-in. Contrastar la ficha y los avisos según el rol. Verificar que una edición anterior no revierta una intervención y que una correctiva no cambie el programa. No se realizaron pruebas físicas.

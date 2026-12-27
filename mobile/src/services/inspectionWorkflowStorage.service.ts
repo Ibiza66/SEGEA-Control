@@ -6,6 +6,7 @@ import type {
 } from "../types/InspectionWorkflow";
 
 import { validStoredIdentity } from "../utils/inspectionVehicleIdentity";
+import { validateTolerance } from "./maintenanceTolerance";
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 
 export const WORKFLOW_STORAGE_KEY = "pending_inspection_workflow_v1";
@@ -64,6 +65,10 @@ export function validatePendingWorkflow(
     );
   }
 
+  validateTolerance(workflow.inspection);
+  if (workflow.objetivoTolerancia !== workflow.inspection.evidenciaTolerancia?.objetivo) {
+    throw new Error("La evidencia no coincide con el objetivo de tolerancia del marcador.");
+  }
   if (workflow.inspection.identidadVehicular !== undefined &&
       (!validStoredIdentity(workflow.inspection) ||
        workflow.inspection.identidadVehicular.capturedAt !== workflow.fechaInicio)) {

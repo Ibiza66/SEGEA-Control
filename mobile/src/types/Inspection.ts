@@ -42,6 +42,22 @@ export type ChecklistCriticality =
   | "Condicional"
   | "Por definir";
 
+export type ToleranceAnswer = "Favorable" | "Desfavorable" | "No verificado";
+
+export interface ToleranceInput {
+  vehicleId: string;
+  kilometraje: number;
+  objetivo: number;
+  estadoGeneral: ToleranceAnswer;
+}
+
+export interface ToleranceEvidence extends ToleranceInput {
+  exceso: number;
+  aceite: ChecklistCondition;
+  refrigerante: ChecklistCondition;
+  resultado: ToleranceAnswer;
+}
+
 export interface ChecklistResult {
   item: string;
 
@@ -117,6 +133,7 @@ export interface Inspection {
   fecha: string;
   fechaRevision?: string;
   evidenciaRevisionTecnica?: TechnicalInspectionEvidence;
+  evidenciaTolerancia?: Readonly<ToleranceEvidence>;
 
   // Estado anterior: compatibilidad temporal
   estado: InspectionStatus;

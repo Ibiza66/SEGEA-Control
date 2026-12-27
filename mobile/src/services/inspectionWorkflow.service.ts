@@ -1,4 +1,4 @@
-import type { Inspection } from "../types/Inspection";
+import type { Inspection, ToleranceInput } from "../types/Inspection";
 
 import type {
   PendingInspectionWorkflow,
@@ -120,11 +120,12 @@ export async function getPendingInspectionWorkflow():
 }
 
 export async function prepareInspectionWorkflow(
-  inspection: Inspection
+  inspection: Inspection, answers?: ToleranceInput
 ): Promise<PendingInspectionWorkflow> {
+  const controls = answers === undefined ? undefined : { ...answers };
   const verify = captureSessionCheck();
   const snapshot: Inspection = JSON.parse(
-    JSON.stringify({ ...inspection, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined })
+    JSON.stringify({ ...inspection, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined, evidenciaTolerancia: undefined })
   );
   verifyInspectionAuthor(snapshot);
 
@@ -139,7 +140,7 @@ export async function prepareInspectionWorkflow(
         "Existe una inspección pendiente de finalizar. Debes recuperarla antes de registrar otra."
       );
     }
-    return persistInitialWorkflow(snapshot);
+    return persistInitialWorkflow(snapshot, controls);
   });
 }
 

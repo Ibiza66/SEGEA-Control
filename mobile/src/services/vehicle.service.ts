@@ -331,6 +331,12 @@ export function captureStoredInspectionEvidence(
     if (mileage === undefined || !Number.isSafeInteger(mileage) || mileage < vehicle.kilometraje) {
       throw new Error("El kilometraje ingresado es inferior al kilometraje registrado del vehículo.");
     }
+    // Mantener la compatibilidad histórica de F09 fuera de la ventana. Si alguna
+    // ficha en conflicto requiere controles, el orden no puede decidir si se omiten.
+    if (uniquePreventiveIndex(vehicles, vehicleId) < 0 && vehicles.some(candidate =>
+      String(candidate.id).trim() === vehicleId.trim() &&
+      getPreventiveNotice({ ...candidate, kilometraje: mileage }).situacion === "tolerancia_condicionada"
+    )) throw new Error("Referencia preventiva ambigua.");
     const evidenciaRevisionTecnica = captureTechnicalInspectionEvidence(vehicleId);
     // La selección operacional de F05 admite datos heredados. Solo acreditar
     // descriptores si la misma ficha tiene una referencia textual exacta y única.
@@ -346,7 +352,10 @@ export function captureStoredInspectionEvidence(
       marca: description(vehicle.marca),
       modelo: description(vehicle.modelo),
     });
-    return { evidenciaRevisionTecnica, identidadVehicular };
+    return {
+      evidenciaRevisionTecnica, identidadVehicular,
+      objetivoPreventivo: vehicle.kilometrajeProximaMantencion,
+    };
   });
 }
 

@@ -13,6 +13,8 @@ import { prepareInspectionSubmission, loadInspections, getInspectionById, getIns
 import { Inspection, ChecklistCondition } from "@/src/types/Inspection";
 import { captureSessionCheck, getCurrentUser } from "@/src/services/auth.service";
 import { getPreventiveNotice } from "@/src/services/preventiveMaintenance.service";
+import { generalConditions, isLevel, toleranceExcess, ToleranceMismatch } from "@/src/services/maintenanceTolerance";
+import type { ToleranceAnswer } from "@/src/types/Inspection";
 import { syncVehicleMaintenanceTask } from "@/src/services/task.service";
 import {
   VEHICLE_CHECKLIST_ITEMS,
@@ -45,11 +47,22 @@ const options = VEHICLE_CHECKLIST_CONDITIONS.map(
 
 export default function VehicleChecklistScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <ChecklistForm key={id} id={id} />;
+}
+
+function ChecklistForm({ id }: { id: string }) {
   const insets = useSafeAreaInsets();
+  const [verifyFormSession] = useState(() => captureSessionCheck());
   const [worker] = useState(() => getCurrentUser());
   const canInspect = worker?.activo === true && worker.rol === "trabajador";
 
   function validateWorker() {
+    try {
+      verifyFormSession();
+    } catch {
+      Alert.alert("Sesión modificada", "Vuelve a abrir el checklist con tu sesión actual.");
+      return null;
+    }
     const current = getCurrentUser();
     if (!canInspect || !current?.activo || current.rol !== "trabajador" || current.id !== worker?.id) {
       Alert.alert("Acceso restringido", "Debes iniciar sesión como trabajador para realizar esta inspección.");
@@ -70,6 +83,29 @@ export default function VehicleChecklistScreen() {
   const [pendingRecord, setPendingRecord] = useState<Awaited<ReturnType<typeof prepareInspectionSubmission>> | null>(null);
   const [retrying, setRetrying] = useState(false);
   const locked = saving || submitted || retrying;
+  const [condition, setCondition] = useState<ToleranceAnswer>();
+  const target = pendingRecord ? pendingRecord.inspection.evidenciaTolerancia?.objetivo : vehicle?.kilometrajeProximaMantencion;
+  const excess = /^\d+$/.test(km) ? toleranceExcess(Number(km), target) : null;
+  const [previousTarget, setPreviousTarget] = useState(target);
+
+  function resetChecks() {
+    setCondition(undefined);
+    const reset = (i: number) => isLevel(checklistItems[i].id);
+    setChecked(values => values.map((v, i) => reset(i) ? null : v));
+    setObservations(values => values.map((v, i) => reset(i) ? "" : v));
+    setPhotos(values => values.map((v, i) => reset(i) ? "" : v));
+  }
+
+  if (!locked && !Object.is(previousTarget, target)) {
+    setPreviousTarget(target);
+    if (excess !== null || toleranceExcess(Number(km), previousTarget) !== null) resetChecks();
+  }
+
+  function changeMileage(value: string) {
+    if (locked || busy.current || value === km) return;
+    if (excess !== null || toleranceExcess(Number(value), target) !== null) resetChecks();
+    setKm(value);
+  }
   const answered = checked.filter(v => v !== null).length;
   const failed = checked.filter(v => v === "Malo").length;
   const observed = checked.filter(v => v === "Con observaciones").length;
@@ -149,7 +185,10 @@ export default function VehicleChecklistScreen() {
   foto: photos[index] || undefined,
 })),
       };
-      const submission = pendingRecord ?? await prepareInspectionSubmission(inspection);
+      const submission = pendingRecord ?? await prepareInspectionSubmission(inspection,
+        excess !== null && target !== undefined && condition ? {
+          vehicleId: vehicle.id, kilometraje: Number(km), objetivo: target, estadoGeneral: condition,
+        } : undefined);
       verify();
       prepared = true;
       setPendingRecord(submission);
@@ -206,7 +245,10 @@ export default function VehicleChecklistScreen() {
       Alert.alert("Inspección guardada", `Resultado: ${getInspectionResult(stored)}.\nKilometraje: ${updated.kilometraje.toLocaleString("es-CL")} km.\n${maintenance.mensaje}${taskMessage}\nPendiente de revisión. Este registro no autoriza la salida a terreno.`, [{ text: "OK", onPress: goBack }]);
     } catch (error) {
       console.error(error);
-      if (!prepared) {
+      if (!prepared && error instanceof ToleranceMismatch) {
+        resetChecks();
+        Alert.alert("Programación modificada", "Revisa el kilometraje y vuelve a comprobar los niveles y el estado general si corresponde.");
+      } else if (!prepared) {
         Alert.alert("No se pudo preparar la inspección", "Comprueba la sesión, el vehículo y el kilometraje antes de reintentar.");
       } else {
         Alert.alert("Guardado no confirmado", "La inspección o el kilometraje pueden haberse guardado parcialmente. Reintenta sin cambiar los datos. Si el error persiste, informa al responsable.");
@@ -223,6 +265,10 @@ export default function VehicleChecklistScreen() {
     if (pendingRecord) { void save(); return; }
     if (!/^\d+$/.test(km) || !Number.isSafeInteger(Number(km)) || (Number.isFinite(vehicle.kilometraje) && Number(km) < vehicle.kilometraje)) {
       Alert.alert("Kilometraje inválido", "Ingresa un kilometraje entero, no inferior al registrado. Si el odómetro fue reemplazado, informa al responsable.");
+      return;
+    }
+    if (excess !== null && !condition) {
+      Alert.alert("Control de tolerancia", "Indica el estado general o selecciona No verificado.");
       return;
     }
     if (checked.includes(null)) {
@@ -265,7 +311,7 @@ export default function VehicleChecklistScreen() {
               </View>
               <Text style={styles.vehicleInfo}>Kilometraje: {typeof vehicle.kilometraje === "number" && Number.isFinite(vehicle.kilometraje) ? `${vehicle.kilometraje.toLocaleString("es-CL")} km` : "Sin registrar"}</Text>
               <Text style={styles.vehicleInfo}>Kilometraje actual (km) *</Text>
-              <TextInput style={[styles.input, { minHeight: 48, marginBottom: 12 }]} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!locked} placeholder="Ej. 125150" placeholderTextColor={Theme.colors.textSecondary} />
+              <TextInput style={[styles.input, { minHeight: 48, marginBottom: 12 }]} value={km} onChangeText={changeMileage} keyboardType="number-pad" editable={!locked} placeholder="Ej. 125150" placeholderTextColor={Theme.colors.textSecondary} />
               {pendingRecord ? (
                 <TechnicalInspectionStatus evidence={pendingRecord.inspection.evidenciaRevisionTecnica} />
               ) : (
@@ -275,6 +321,24 @@ export default function VehicleChecklistScreen() {
               <Text style={styles.vehicleInfo}>Trabajador: {worker?.nombre} {worker?.apellido}</Text>
             </View>
             <Text style={styles.subtitle}>Revise cada punto antes de salir a terreno.</Text>
+            {excess !== null && (
+              <View style={styles.vehicleCard}>
+                <Text style={[styles.vehicleTitle, { color: "#B45309" }]}>Tolerancia condicionada · Exceso de {excess} km</Text>
+                <Text style={styles.vehicleInfo}>Objetivo: {target?.toLocaleString("es-CL")} km. Verifica los niveles de aceite y refrigerante en sus puntos del checklist. Si cambias el kilometraje deberás repetir los controles.</Text>
+                <Text style={styles.vehicleTitle}>Estado general del vehículo</Text>
+                <View style={styles.options}>
+                  {generalConditions.map(value => (
+                    <Pressable key={value} disabled={locked} accessibilityRole="button"
+                      accessibilityState={{ selected: condition === value, disabled: locked }}
+                      onPress={() => setCondition(value)}
+                      style={[styles.option, condition === value && { borderColor: Theme.colors.primary, backgroundColor: "#DBEAFE" }]}>
+                      <Text style={styles.backText}>{value}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={styles.vehicleInfo}>Registrar estos controles no autoriza la salida.</Text>
+              </View>
+            )}
             <View style={styles.vehicleCard}>
               <Text style={styles.vehicleTitle}>Avance: {answered} de {items.length}</Text>
               <View style={styles.track}><View style={[styles.fill, { width: `${answered / items.length * 100}%` }]} /></View>
@@ -283,6 +347,9 @@ export default function VehicleChecklistScreen() {
             {items.map((item, index) => (
               <View key={item} style={styles.vehicleCard}>
                 <Text style={styles.vehicleTitle}>{item}</Text>
+                {excess !== null && isLevel(checklistItems[index].id) && (
+                  <Text style={styles.vehicleInfo}>Control de tolerancia. Bueno indica favorable y Malo indica desfavorable. Con observaciones o No aplica dejan el nivel sin confirmar.</Text>
+                )}
                 <View style={styles.options}>
                   {options.map(option => (
                     <Pressable key={option.value} disabled={locked}

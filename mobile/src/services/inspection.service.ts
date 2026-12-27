@@ -26,6 +26,8 @@ import { captureSessionCheck, getCurrentUser } from "./auth.service";
 import type { PendingInspectionWorkflow } from "../types/InspectionWorkflow";
 import { captureStoredInspectionEvidence } from "./vehicle.service";
 import { uniquePreventiveIndex } from "./preventiveMaintenance.service";
+import type { ToleranceInput } from "../types/Inspection";
+import { captureTolerance, validateTolerance } from "./maintenanceTolerance";
 
 import {
   validateInspectionWorkflowInput,
@@ -142,6 +144,7 @@ function getOriginalInspectionData(
 
     fecha: inspection.fecha,
     evidenciaRevisionTecnica: inspection.evidenciaRevisionTecnica,
+    evidenciaTolerancia: inspection.evidenciaTolerancia,
     identidadVehicular: inspection.identidadVehicular,
 
     kilometrajeActual:
@@ -813,6 +816,7 @@ export function verifyPreventiveCheckIn(id: string, vehicleId: string, original?
           (user.rol !== "trabajador" || check.trabajadorId !== user.id))) {
       throw new Error("Inspección no autorizada.");
     }
+    validateTolerance(check);
   });
 }
 
@@ -956,6 +960,7 @@ async function insertInspection(
 type Channel = "direct" | "workflow";
 type Preparation = {
   channel: Channel;
+  controls?: ToleranceInput;
   input: Inspection;
   ready: Promise<Inspection>;
 };
@@ -980,7 +985,7 @@ export function verifyInspectionAuthor(input: Inspection) {
   return user;
 }
 
-async function captureSubmission(input: Inspection, channel: Channel, verify: () => void) {
+async function captureSubmission(input: Inspection, channel: Channel, verify: () => void, controls?: ToleranceInput) {
   const pending = await readPendingInspectionWorkflow();
   verify();
   if (pending && (channel === "workflow" || pending.inspection.id === input.id)) {
@@ -992,30 +997,35 @@ async function captureSubmission(input: Inspection, channel: Channel, verify: ()
   if (getInspectionById(input.id)) {
     throw new Error("Ya existe una inspección con este identificador.");
   }
-  const evidence = await captureStoredInspectionEvidence(
+  const { objetivoPreventivo, ...evidence } = await captureStoredInspectionEvidence(
     input.vehicleId, input.kilometrajeActual, verify
   );
   verify();
-  return { ...input, ...evidence };
+  const evidenciaTolerancia = captureTolerance(input, objetivoPreventivo, controls);
+  return {
+    ...input, ...evidence, evidenciaTolerancia,
+    ...(evidenciaTolerancia && { kilometrajeProximaMantencion: evidenciaTolerancia.objetivo }),
+  };
 }
 
-async function reserve(inspection: Inspection, channel: Channel, verify: () => void) {
+async function reserve(inspection: Inspection, channel: Channel, verify: () => void, answers?: ToleranceInput) {
   verify();
+  const controls = answers === undefined ? undefined : { ...answers };
   const input = cloneInspection({
-    ...inspection, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined,
+    ...inspection, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined, evidenciaTolerancia: undefined,
   });
   verifyInspectionAuthor(input);
   validateInspectionWorkflowInput(input);
   let entry = preparations.get(input.id);
   if (entry) {
-    if (entry.channel !== channel || !sameData(entry.input, input)) {
+    if (entry.channel !== channel || !sameData(entry.input, input) || !sameData(entry.controls, controls)) {
       throw new Error("El identificador ya corresponde a otro envío.");
     }
   } else {
     if (preparations.size >= MAX_PREPARATIONS) {
       throw new Error("Hay demasiadas inspecciones sin confirmar. Reintenta los envíos pendientes.");
     }
-    entry = { channel, input, ready: captureSubmission(input, channel, verify) };
+    entry = { channel, input, controls, ready: captureSubmission(input, channel, verify, controls) };
     preparations.set(input.id, entry);
   }
   let snapshot: Inspection;
@@ -1029,9 +1039,9 @@ async function reserve(inspection: Inspection, channel: Channel, verify: () => v
   return { entry, snapshot };
 }
 
-export async function prepareInspectionSubmission(inspection: Inspection) {
+export async function prepareInspectionSubmission(inspection: Inspection, controls?: ToleranceInput) {
   const verify = captureSessionCheck();
-  const { entry, snapshot } = await reserve(inspection, "direct", verify);
+  const { entry, snapshot } = await reserve(inspection, "direct", verify, controls);
   verify();
   return {
     inspection: cloneInspection(snapshot),
@@ -1040,9 +1050,9 @@ export async function prepareInspectionSubmission(inspection: Inspection) {
   };
 }
 
-export async function addInspection(inspection: Inspection) {
+export async function addInspection(inspection: Inspection, controls?: ToleranceInput) {
   const verify = captureSessionCheck();
-  const submission = await prepareInspectionSubmission(inspection);
+  const submission = await prepareInspectionSubmission(inspection, controls);
   verify();
   await submission.save();
   verify();
@@ -1068,9 +1078,9 @@ async function savePreparedInspection(entry: Preparation, snapshot: Inspection) 
 
 // El coordinador serializa la creación del marcador. Una vez persistido,
 // la recuperación depende exclusivamente de su copia durable.
-export async function persistInitialWorkflow(inspection: Inspection) {
+export async function persistInitialWorkflow(inspection: Inspection, controls?: ToleranceInput) {
   const verify = captureSessionCheck();
-  const { entry, snapshot } = await reserve(inspection, "workflow", verify);
+  const { entry, snapshot } = await reserve(inspection, "workflow", verify, controls);
   verify();
   const author = verifyInspectionAuthor(snapshot);
   const evidence = snapshot.evidenciaRevisionTecnica;
@@ -1078,6 +1088,7 @@ export async function persistInitialWorkflow(inspection: Inspection) {
   const workflow: PendingInspectionWorkflow = {
     version: 1,
     inspection: cloneInspection(snapshot),
+    ...(snapshot.evidenciaTolerancia && { objetivoTolerancia: snapshot.evidenciaTolerancia.objetivo }),
     etapa: "pendiente",
     fechaInicio: evidence.fechaEvaluacion,
     fechaActualizacion: evidence.fechaEvaluacion,
