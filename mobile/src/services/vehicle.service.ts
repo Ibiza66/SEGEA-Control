@@ -5,6 +5,10 @@ import { vehicles as initialVehicles } from "../data/vehicles";
 import { Vehicle } from "../types/Vehicle";
 import { Maintenance } from "../types/Maintenance";
 import { getCurrentUser } from "./auth.service";
+import { isStoredInstant } from "../utils/dateFormatting";
+import {
+  getMaintenanceInfo, legacyMaintenanceInfo, preventivePlan, validatePreventivePlan,
+} from "./preventiveMaintenance.service";
 import {
   TECHNICAL_INSPECTION_VERSION,
   MONTHLY_INSPECTION_VERSION,
@@ -22,6 +26,8 @@ import type {
 
 import type { TechnicalInspectionEvidence } from "../types/Inspection";
 
+export { getMaintenanceInfo, PREVENTIVE_NOTICE_KM, REFERENCE_INTERVAL_KM } from "./preventiveMaintenance.service";
+export type { MaintenanceInfo, MaintenanceStatus } from "./preventiveMaintenance.service";
 
 const STORAGE_KEY = "vehicles";
 
@@ -60,7 +66,9 @@ function verifyVehicleAdministratorSession(
 // Las actualizaciones por kilometraje y mantención copian el vehículo con spread.
 // El símbolo conserva el valor JSON exacto sin exponerlo en las copias públicas.
 const rawRevision = Symbol("revisionTecnicaOriginal");
+const rawMaintenance = Symbol("fechaMantencionOriginal");
 type StoredVehicle = Vehicle & {
+  [rawMaintenance]?: unknown;
   [rawRevision]?: unknown;
   revisionTecnicaHeredada?: unknown;
 };
@@ -96,6 +104,7 @@ function selectedRevision(value: string) {
 // Crear una copia independiente del vehículo,
 // conservando los valores originales y las fechas.
 function cloneVehicle({
+  [rawMaintenance]: _maintenance,
   [rawRevision]: _raw,
   revisionTecnicaHeredada: _legacy,
   ...vehicle
@@ -108,9 +117,8 @@ function cloneVehicle({
       ? new Date(vehicle.revisionTecnica.getTime())
       : undefined,
 
-    mantencion: new Date(
-      vehicle.mantencion.getTime()
-    ),
+    mantencion: vehicle.mantencion instanceof Date && Number.isFinite(vehicle.mantencion.getTime())
+      ? new Date(vehicle.mantencion.getTime()) : undefined,
   };
 }
 // Arreglo operacional privado del servicio.
@@ -126,21 +134,6 @@ const vehicles: StoredVehicle[] = initialVehicles.map((vehicle) => {
     [rawRevision]: day,
   } : seed;
 });
-// Estados de mantención por kilometraje
-export type MaintenanceStatus =
-  | "Al dia"
-  | "Por vencer"
-  | "Requerida"
-  | "Vencida"
-  | "Sin configurar";
-
-// Información de la alerta de mantención
-export interface MaintenanceInfo {
-  estado: MaintenanceStatus;
-  kilometrosRestantes: number | null;
-  kilometrosExcedidos: number;
-  mensaje: string;
-}
 
 // Datos para actualizar el kilometraje
 export interface MileageUpdate {
@@ -172,9 +165,11 @@ function runExclusive<T>(
 async function saveVehicles() {
   await AsyncStorage.setItem(
     STORAGE_KEY,
-    JSON.stringify(vehicles.map(vehicle => rawRevision in vehicle
-      ? { ...vehicle, revisionTecnica: vehicle[rawRevision] }
-      : vehicle))
+    JSON.stringify(vehicles.map(vehicle => ({
+      ...vehicle,
+      ...(rawRevision in vehicle ? { revisionTecnica: vehicle[rawRevision] } : {}),
+      ...(rawMaintenance in vehicle ? { mantencion: vehicle[rawMaintenance] } : {}),
+    })))
   );
 }
 
@@ -193,8 +188,9 @@ async function restoreVehicles(verifySession?: () => void) {
   verifySession?.();
 
   if (data !== null) {
-    const savedVehicles: (Omit<Vehicle, "revisionTecnica"> & {
+    const savedVehicles: (Omit<Vehicle, "revisionTecnica" | "mantencion"> & {
       revisionTecnica?: unknown;
+      mantencion?: unknown;
     })[] = JSON.parse(data);
 
     if (!Array.isArray(savedVehicles)) {
@@ -210,7 +206,9 @@ async function restoreVehicles(verifySession?: () => void) {
         revisionTecnica: projectRevision(vehicle.precisionRevisionTecnica === undefined
           ? vehicle.revisionTecnica
           : documentaryDay(vehicle.revisionTecnica, vehicle.precisionRevisionTecnica)),
-        mantencion: new Date(vehicle.mantencion),
+        [rawMaintenance]: vehicle.mantencion,
+        mantencion: typeof vehicle.mantencion === "string" && isStoredInstant(vehicle.mantencion)
+          ? new Date(vehicle.mantencion) : projectRevision(vehicle.mantencion),
       })
     );
 
@@ -340,6 +338,7 @@ export async function addVehicle(vehicle: Vehicle, selection?: string) {
 
   // Proteger los datos recibidos.
   const snapshot: StoredVehicle = cloneVehicle(vehicle);
+  validatePreventivePlan(snapshot);
   if (selection !== undefined) Object.assign(snapshot, selectedRevision(selection));
 
   return runExclusive(async () => {
@@ -371,13 +370,20 @@ export async function addVehicle(vehicle: Vehicle, selection?: string) {
 
 
 // Actualizar vehículo
-export async function updateVehicle(vehicle: Vehicle, selection?: string) {
+// Sin una edición explícita se conserva el ciclo que haya al ejecutar en la cola.
+export async function updateVehicle(vehicle: Vehicle, selection?: string,
+  changes?: { original: Vehicle; plan: boolean; fecha: boolean }) {
   // Validar permisos antes de ingresar a la cola.
   const initialUserId =
     requireVehicleAdministrator().id;
 
   // Proteger los datos recibidos.
   const snapshot = cloneVehicle(vehicle);
+  const expected = changes && {
+    id: changes.original.id, ...preventivePlan(changes.original),
+    ultimaMantencionId: changes.original.ultimaMantencionId,
+    date: changes.original.mantencion?.getTime(), plan: changes.plan, fecha: changes.fecha,
+  };
 
   return runExclusive(async () => {
     // Verificar identidad y permisos al ejecutar.
@@ -392,6 +398,17 @@ export async function updateVehicle(vehicle: Vehicle, selection?: string) {
     }
 
     const previous = vehicles[index];
+    if (expected) {
+      if (previous.id !== expected.id || previous.ultimaMantencionId !== expected.ultimaMantencionId ||
+          (expected.fecha && previous.mantencion?.getTime() !== expected.date) ||
+          previous.kilometrajeUltimaMantencion !== expected.kilometrajeUltimaMantencion ||
+          previous.kilometrajeProximaMantencion !== expected.kilometrajeProximaMantencion ||
+          previous.intervaloMantencionKm !== expected.intervaloMantencionKm) {
+        throw new Error("La programación preventiva cambió. Vuelve a abrir la ficha antes de editarla.");
+      }
+      if (expected.plan) validatePreventivePlan({ ...preventivePlan(snapshot), kilometraje: previous.kilometraje });
+      if (expected.fecha && !snapshot.mantencion) throw new Error("Fecha de referencia inválida.");
+    }
     // Conservar también la fecha diaria original al renovar por mes.
     const renewal = selection === undefined ? undefined : selectedRevision(selection);
     const changingToMonth = renewal?.precisionRevisionTecnica === "mensual" &&
@@ -403,6 +420,12 @@ export async function updateVehicle(vehicle: Vehicle, selection?: string) {
     vehicles[index] = {
       ...previous,
       ...snapshot,
+      ...preventivePlan(expected?.plan ? snapshot : previous),
+      umbralAlertaMantencionKm: previous.umbralAlertaMantencionKm,
+      ultimaMantencionId: previous.ultimaMantencionId,
+      fechaUltimaMantencion: previous.fechaUltimaMantencion,
+      mantencion: expected?.fecha ? snapshot.mantencion : previous.mantencion,
+      ...(expected?.fecha && snapshot.mantencion ? { [rawMaintenance]: snapshot.mantencion.toISOString() } : {}),
       ...(preserveLegacy ? {
         revisionTecnicaHeredada: rawRevision in previous
           ? previous[rawRevision]
@@ -840,103 +863,25 @@ export async function processInspectionMileage(
   });
 }
 
-// Calcular estado de mantención por kilometraje
-export function getMaintenanceInfo(
-  vehicle: Vehicle
-): MaintenanceInfo {
-  const actual = vehicle.kilometraje;
-  const proxima = vehicle.kilometrajeProximaMantencion;
-  const umbral = vehicle.umbralAlertaMantencionKm;
-
-  if (
-    !Number.isSafeInteger(actual) ||
-    actual < 0 ||
-    typeof proxima !== "number" ||
-    !Number.isSafeInteger(proxima) ||
-    proxima <= 0
-  ) {
-    return {
-      estado: "Sin configurar",
-      kilometrosRestantes: null,
-      kilometrosExcedidos: 0,
-      mensaje:
-        "No existe un kilometraje válido de próxima mantención.",
-    };
-  }
-
-  const diferencia = proxima - actual;
-
-  // Mantención vencida
-  if (diferencia < 0) {
-    return {
-      estado: "Vencida",
-      kilometrosRestantes: 0,
-      kilometrosExcedidos: Math.abs(diferencia),
-      mensaje:
-        `Mantención excedida en ${Math.abs(diferencia)
-          .toLocaleString("es-CL")} km.`,
-    };
-  }
-
-  // Alcanzó el kilometraje de mantención
-  if (diferencia === 0) {
-    return {
-      estado: "Requerida",
-      kilometrosRestantes: 0,
-      kilometrosExcedidos: 0,
-      mensaje:
-        "Se alcanzó el kilometraje de mantención.",
-    };
-  }
-
-  // Verificar configuración del umbral
-  if (
-    typeof umbral !== "number" ||
-    !Number.isSafeInteger(umbral) ||
-    umbral < 0
-  ) {
-    return {
-      estado: "Sin configurar",
-      kilometrosRestantes: diferencia,
-      kilometrosExcedidos: 0,
-      mensaje:
-        "Falta configurar el umbral de alerta.",
-    };
-  }
-
-  // Mantención próxima
-  if (diferencia <= umbral) {
-    return {
-      estado: "Por vencer",
-      kilometrosRestantes: diferencia,
-      kilometrosExcedidos: 0,
-      mensaje:
-        `Mantención próxima en ${diferencia
-          .toLocaleString("es-CL")} km.`,
-    };
-  }
-
-  // Mantención dentro del plazo por kilometraje
-  return {
-    estado: "Al dia",
-    kilometrosRestantes: diferencia,
-    kilometrosExcedidos: 0,
-    mensaje:
-      `Faltan ${diferencia
-        .toLocaleString("es-CL")} km para la mantención.`,
-  };
-}
 
 
 // Obtener vehículos con alertas de mantención
 export function getVehiclesWithMaintenanceAlerts() {
   return vehicles
-    .map((vehicle) => ({
-      vehicle: cloneVehicle(vehicle),
-      maintenance: getMaintenanceInfo(vehicle),
-    }))
+    .map((vehicle) => {
+      const info = getMaintenanceInfo(vehicle);
+      const legacy = info.situacion === "vigente" && legacyMaintenanceInfo(vehicle).estado === "Por vencer";
+      return {
+        vehicle: cloneVehicle(vehicle),
+        avisoAnterior: legacy,
+        maintenance: legacy ? { ...info, estado: "Por vencer" as const,
+          mensaje: `Aviso del umbral anterior. ${info.mensaje}` } : info,
+      };
+    })
     .filter(
       ({ maintenance }) =>
+        maintenance.situacion === "datos_invalidos" ||
+        maintenance.situacion === "datos_contradictorios" ||
         maintenance.estado === "Por vencer" ||
         maintenance.estado === "Requerida" ||
         maintenance.estado === "Vencida"
@@ -1249,8 +1194,10 @@ if (
       `${user.nombre} ${user.apellido}`.trim();
 
     // Actualizar vehículo
-    const updatedVehicle: Vehicle = {
+    const updatedVehicle: StoredVehicle = {
       ...vehicle,
+      ...(maintenance.fechaProximaMantencion && nextMaintenanceDate
+        ? { [rawMaintenance]: nextMaintenanceDate.toISOString() } : {}),
 
       kilometraje: currentKm,
 

@@ -26,6 +26,7 @@ import TechnicalInspectionStatus from "../../src/components/vehicles/TechnicalIn
 import {
   getVehicleById,
   getMaintenanceInfo,
+  PREVENTIVE_NOTICE_KM,
   loadVehicles,
 } from "../../src/services/vehicle.service";
 
@@ -295,7 +296,7 @@ const realizarInspeccion = () => {
         ? "#15803D" : "#64748B";
   const start = vehicle.kilometrajeUltimaMantencion;
   const end = vehicle.kilometrajeProximaMantencion;
-  const progress = typeof start === "number" && Number.isFinite(start) &&
+  const progress = maintenance.estado !== "Sin configurar" && typeof start === "number" && Number.isFinite(start) &&
     typeof end === "number" && Number.isFinite(end) && end > start &&
     Number.isFinite(vehicle.kilometraje) && vehicle.kilometraje >= start
     ? Math.min(100, (vehicle.kilometraje - start) / (end - start) * 100)
@@ -387,7 +388,7 @@ const realizarInspeccion = () => {
 
           <Item
             icon="construct"
-            label="Mantención"
+            label="Fecha de referencia de mantención"
             value={formatDate(vehicle.mantencion)}
           />
 
@@ -420,7 +421,7 @@ const realizarInspeccion = () => {
           <Item icon="speedometer" label="Kilometraje actual" value={formatKm(vehicle.kilometraje)} />
           <Item icon="flag-outline" label="Próxima mantención" value={formatKm(end)} />
           <Item icon="repeat" label="Intervalo de mantención" value={formatKm(vehicle.intervaloMantencionKm)} />
-          <Item icon="notifications-outline" label="Anticipación de alerta" value={formatKm(vehicle.umbralAlertaMantencionKm)} />
+          <Item icon="notifications-outline" label="Anticipación de alerta" value={formatKm(PREVENTIVE_NOTICE_KM)} />
           <View style={styles.maintenanceDivider} />
           <Item icon="person-outline" label="Último kilometraje registrado por" value={vehicle.kilometrajeActualizadoPorNombre || "Sin registrar"} />
           <Item icon="time-outline" label="Fecha y hora de actualización" value={formatDateTime(vehicle.fechaActualizacionKilometraje)} />

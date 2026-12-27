@@ -264,14 +264,8 @@ const [trabajos, setTrabajos] = useState("");
       String(vehicle?.kilometraje ?? "")
     );
 
-  const [proximoKm, setProximoKm] = useState(
-    vehicle?.intervaloMantencionKm
-      ? String(
-          vehicle.kilometraje +
-          vehicle.intervaloMantencionKm
-        )
-      : ""
-  );
+  // La base del nuevo intervalo aún no está confirmada por SEGEA.
+  const [proximoKm, setProximoKm] = useState("");
 
   const [fechaProxima, setFechaProxima] =
     useState("");
@@ -922,7 +916,7 @@ fechaProximaMantencion:
 
            <Field
             disabled={locked}
-  label="Próxima fecha de mantención"
+  label="Fecha de referencia de mantención (opcional)"
   value={fechaProxima}
   onChangeText={value =>
     setFechaProxima(formatDateInput(value))

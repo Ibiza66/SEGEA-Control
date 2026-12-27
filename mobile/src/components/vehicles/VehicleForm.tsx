@@ -17,7 +17,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 
-import { addVehicle, updateVehicle, getVehicleById, getMaintenanceInfo } from "../../services/vehicle.service";
+import { addVehicle, updateVehicle, getVehicleById, getMaintenanceInfo,
+  PREVENTIVE_NOTICE_KM, REFERENCE_INTERVAL_KM } from "../../services/vehicle.service";
 import { getCurrentUser } from "../../services/auth.service";
 import { inspectionMonthInput, lastInspectionDay } from "../../services/technicalInspection.service";
 import TechnicalInspectionStatus from "./TechnicalInspectionStatus";
@@ -61,9 +62,7 @@ export default function VehicleForm({
   const selectedRevision = inspectionMonthInput(revisionMonth, revisionYear);
   const expiry = lastInspectionDay(selectedRevision);
 
-  const [mantencion, setMantencion] = useState(
-    vehicle?.mantencion ?? new Date()
-  );
+  const [mantencion, setMantencion] = useState(vehicle?.mantencion);
 
   const [mostrarMantencion, setMostrarMantencion] = useState(false);
 
@@ -76,12 +75,22 @@ export default function VehicleForm({
   const [ultimaKm, setUltimaKm] = useState(vehicle?.kilometrajeUltimaMantencion?.toString() ?? "");
   const [intervaloKm, setIntervaloKm] = useState(vehicle?.intervaloMantencionKm?.toString() ?? "");
   const [proximaKm, setProximaKm] = useState(vehicle?.kilometrajeProximaMantencion?.toString() ?? "");
-  const [alertaKm, setAlertaKm] = useState(vehicle?.umbralAlertaMantencionKm?.toString() ?? "");
+  const [dateChanged, setDateChanged] = useState(false);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const parseKm = (value: string): number | undefined => value.trim() === "" ? undefined : /^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value)) ? Number(value) : NaN;
   const actual = mode === "edit" && vehicle ? getVehicleById(vehicle.id) : undefined;
-  const preview = getMaintenanceInfo({ ...vehicle, kilometraje: actual?.kilometraje ?? Number(kilometraje), kilometrajeProximaMantencion: parseKm(proximaKm), umbralAlertaMantencionKm: parseKm(alertaKm) } as Vehicle);
+  const planChanged = ultimaKm !== String(vehicle?.kilometrajeUltimaMantencion ?? "") ||
+    intervaloKm !== String(vehicle?.intervaloMantencionKm ?? "") ||
+    proximaKm !== String(vehicle?.kilometrajeProximaMantencion ?? "");
+  const plan = {
+    kilometrajeUltimaMantencion: parseKm(ultimaKm),
+    intervaloMantencionKm: parseKm(intervaloKm),
+    kilometrajeProximaMantencion: parseKm(proximaKm),
+  };
+  const preview = getMaintenanceInfo(actual && !planChanged ? actual : {
+    ...plan, kilometraje: actual ? actual.kilometraje : parseKm(kilometraje),
+  });
 
   const guardarVehiculo = async () => {
     if (busy.current) return;
@@ -145,20 +154,9 @@ export default function VehicleForm({
       return;
     }
 
-    const ultima = parseKm(ultimaKm);
-    const intervalo = parseKm(intervaloKm);
-    const proxima = parseKm(proximaKm);
-    const alerta = parseKm(alertaKm);
-    if ([ultima, intervalo, proxima, alerta].some(v => v !== undefined && !Number.isSafeInteger(v)) ||
-        (ultima !== undefined && ultima > kilometrajeNumero) ||
-        (intervalo !== undefined && intervalo <= 0) ||
-        (proxima !== undefined && (proxima <= 0 || (ultima !== undefined && proxima <= ultima))) ||
-        (alerta !== undefined && intervalo !== undefined && alerta > intervalo)) {
-      Alert.alert("Mantención inválida", "Revise los kilometrajes, el intervalo y el umbral de alerta. La última mantención no puede superar el kilometraje actual.");
-      return;
-    }
-    if ((proxima === undefined) !== (alerta === undefined)) {
-      Alert.alert("Configuración incompleta", "Ingrese tanto la próxima mantención como el umbral de alerta, o deje ambos vacíos.");
+    if ((planChanged || mode === "create") && preview.estado === "Sin configurar" &&
+        preview.situacion !== "sin_programacion") {
+      Alert.alert("Mantención inválida", preview.mensaje);
       return;
     }
     if (selectedRevision === null) {
@@ -174,10 +172,7 @@ export default function VehicleForm({
       anio: anioNumero,
       color: color.trim(),
       kilometraje: kilometrajeNumero,
-      kilometrajeUltimaMantencion: ultima,
-      intervaloMantencionKm: intervalo,
-      kilometrajeProximaMantencion: proxima,
-      umbralAlertaMantencionKm: alerta,
+      ...plan,
       estado,
       mantencion,
       observaciones,
@@ -190,7 +185,8 @@ export default function VehicleForm({
       if (mode === "create") {
         await addVehicle(nuevoVehiculo, selectedRevision);
       } else {
-        await updateVehicle(nuevoVehiculo, selectedRevision);
+        await updateVehicle(nuevoVehiculo, selectedRevision, vehicle && (planChanged || dateChanged)
+          ? { original: vehicle, plan: planChanged, fecha: dateChanged } : undefined);
       }
 
       try {
@@ -226,7 +222,8 @@ export default function VehicleForm({
 
       Alert.alert(
         "Error",
-        "No fue posible guardar el vehículo."
+        error instanceof Error && error.message.startsWith("La programación preventiva cambió")
+          ? error.message : "No fue posible guardar el vehículo."
       );
     } finally {
       busy.current = false;
@@ -347,7 +344,7 @@ export default function VehicleForm({
           ) : (
             <View style={styles.maintenanceCard}>
               <Text style={styles.label}>Último kilometraje registrado</Text>
-              <Text style={styles.dateText}>{actual?.kilometraje.toLocaleString("es-CL") ?? kilometraje} km</Text>
+              <Text style={styles.dateText}>{actual?.kilometraje?.toLocaleString("es-CL") ?? "Sin registrar"} km</Text>
               <Text style={styles.hint}>Se actualiza mediante el checklist del trabajador.</Text>
             </View>
           )}
@@ -387,8 +384,9 @@ export default function VehicleForm({
           {expiry && <Text style={styles.hint}>Último día de vigencia: {expiry.split("-").reverse().join("/")}</Text>}
 
           <Text style={styles.label}>
-            Próxima mantención
+            Fecha de referencia de mantención (opcional)
           </Text>
+          <Text style={styles.hint}>El control preventivo se realiza por kilometraje.</Text>
 
           <Pressable
             style={styles.dateButton}
@@ -401,7 +399,7 @@ export default function VehicleForm({
             />
 
             <Text style={styles.dateText}>
-              {mantencion.toLocaleDateString("es-CL")}
+              {mantencion?.toLocaleDateString("es-CL") ?? "Sin registrar"}
             </Text>
 
             <Ionicons
@@ -413,14 +411,15 @@ export default function VehicleForm({
 
           {mostrarMantencion && (
             <DateTimePicker
-              value={mantencion}
+              value={mantencion ?? new Date()}
               mode="date"
               display="default"
               onChange={(event, date) => {
                 setMostrarMantencion(false);
 
-                if (date && event.type !== "dismissed") {
+                if (event.type === "set" && date && Number.isFinite(date.getTime())) {
                   setMantencion(date);
+                  setDateChanged(true);
                 }
               }}
             />
@@ -428,11 +427,10 @@ export default function VehicleForm({
 
           <View style={styles.maintenanceCard}>
             <Text style={styles.sectionTitle}>Mantención preventiva</Text>
-            <Text style={styles.hint}>Ingrese los valores según el plan de mantención del vehículo. Los campos son opcionales.</Text>
+            <Text style={styles.hint}>Ingrese el kilometraje programado para este vehículo. Intervalo de referencia de {REFERENCE_INTERVAL_KM.toLocaleString("es-CL")} km. Aviso desde {PREVENTIVE_NOTICE_KM} km antes.</Text>
             <AppInput label="Kilometraje de última mantención" placeholder="40000" keyboardType="number-pad" value={ultimaKm} onChangeText={setUltimaKm} />
             <AppInput label="Intervalo de mantención (km)" placeholder="10000" keyboardType="number-pad" value={intervaloKm} onChangeText={setIntervaloKm} />
             <AppInput label="Kilometraje de próxima mantención" placeholder="50000" keyboardType="number-pad" value={proximaKm} onChangeText={setProximaKm} />
-            <AppInput label="Anticipación de alerta (km)" placeholder="500" keyboardType="number-pad" value={alertaKm} onChangeText={setAlertaKm} />
             <Text style={styles.label}>{preview.estado === "Al dia" ? "Al día" : preview.estado}</Text>
             <Text style={styles.hint}>{preview.mensaje}</Text>
           </View>

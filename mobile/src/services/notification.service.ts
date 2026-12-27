@@ -2,6 +2,7 @@ import { getEquipments, loadEquipments } from "./equipment.service";
 import { getVehicles, getVehicleTechnicalInspectionValidity, loadVehicles } from "./vehicle.service";
 import { inspectionNotice, INSPECTION_NOTICE_DAYS, localCalendarDate } from "./technicalInspection.service";
 import { Notification } from "../types/notification";
+import { formatCivilDate } from "../utils/dateFormatting";
 
 function daysBetween(date: Date) {
   const today = new Date();
@@ -18,11 +19,14 @@ function daysBetween(date: Date) {
   );
 }
 
-export async function getNotifications(): Promise<Notification[]> {
+// La referencia del mecanismo anterior se presenta aparte de los vencimientos.
+export type LocalNotification = Notification & { fechaReferencia?: string };
+
+export async function getNotifications(): Promise<LocalNotification[]> {
   await loadVehicles();
   await loadEquipments();
 
-  const notifications: Notification[] = [];
+  const notifications: LocalNotification[] = [];
   const today = localCalendarDate(new Date());
 
   // ==========================
@@ -57,23 +61,22 @@ export async function getNotifications(): Promise<Notification[]> {
       }
     }
 
-    // Mantención
-    const maintenanceDays = daysBetween(vehicle.mantencion);
-
-    if (maintenanceDays <= 30) {
-      notifications.push({
-  id: `${vehicle.id}-maintenance`,
-  title: "Mantención",
-  description: vehicle.patente,
-  daysRemaining: maintenanceDays,
-  type:
-    maintenanceDays <= 0
-      ? "critical"
-      : maintenanceDays <= 7
-        ? "urgent"
-        : "warning",
-  icon: "🔧",
-});
+    if (vehicle.mantencion) {
+      const date = localCalendarDate(vehicle.mantencion);
+      // Comparar días civiles evita que el cambio de hora adelante el aviso.
+      const days = (Date.parse(date + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400000;
+      if (days <= 30) {
+        notifications.push({
+          id: `${vehicle.id}-maintenance`,
+          title: "Mantención · aviso heredado por fecha",
+          description: vehicle.patente,
+          fechaReferencia: formatCivilDate(date),
+          daysRemaining: days,
+          // Conservar la prioridad de recordatorios futuros por compatibilidad con F05.
+          type: days <= 0 ? "info" : days <= 7 ? "urgent" : "warning",
+          icon: "📅",
+        });
+      }
     }
   }
 
@@ -109,4 +112,14 @@ export async function getNotifications(): Promise<Notification[]> {
     if (b.daysRemaining === null) return -1;
     return a.daysRemaining - b.daysRemaining;
   });
+}
+
+export function groupNotifications(notifications: LocalNotification[]) {
+  const references: LocalNotification[] = [];
+  const deadlines: Notification[] = [];
+  for (const item of notifications) {
+    if (item.fechaReferencia) references.push(item);
+    else deadlines.push(item);
+  }
+  return { references, deadlines };
 }

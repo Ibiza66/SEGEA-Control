@@ -1,0 +1,112 @@
+import type { Vehicle } from "../types/Vehicle";
+
+export const PREVENTIVE_NOTICE_KM = 600;
+export const CONDITIONAL_TOLERANCE_KM = 500;
+export const REFERENCE_INTERVAL_KM = 10000;
+
+export type PreventivePlan = Pick<Vehicle,
+  "kilometrajeUltimaMantencion" | "kilometrajeProximaMantencion" | "intervaloMantencionKm">;
+
+type Reading = PreventivePlan & { kilometraje?: number | null };
+
+// Estado compatible con las tarjetas anteriores. La situación distingue los dos
+// rangos de exceso y explica por qué puede faltar un cálculo.
+export type MaintenanceStatus = "Al dia" | "Por vencer" | "Requerida" | "Vencida" | "Sin configurar";
+export interface MaintenanceInfo {
+  estado: MaintenanceStatus;
+  situacion: "vigente" | "proxima" | "requerida" | "tolerancia_condicionada" | "limite_superado"
+    | "sin_programacion" | "sin_lectura" | "datos_invalidos" | "datos_contradictorios";
+  kilometrajeActual: number | null;
+  kilometrajeProgramado: number | null;
+  kilometrosRestantes: number | null;
+  kilometrosExcedidos: number | null;
+  mensaje: string;
+}
+
+function validKm(value: unknown, minimum = 0): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
+}
+
+function upcoming(remaining: number, threshold: number) {
+  const km = remaining.toLocaleString("es-CL");
+  return remaining <= threshold
+    ? { estado: "Por vencer", mensaje: `Mantención próxima en ${km} km.` } as const
+    : { estado: "Al dia", mensaje: `Faltan ${km} km para la mantención.` } as const;
+}
+
+export function preventivePlan(vehicle: PreventivePlan): PreventivePlan {
+  return {
+    kilometrajeUltimaMantencion: vehicle.kilometrajeUltimaMantencion,
+    kilometrajeProximaMantencion: vehicle.kilometrajeProximaMantencion,
+    intervaloMantencionKm: vehicle.intervaloMantencionKm,
+  };
+}
+
+// No se deduce el objetivo a partir del intervalo, de las fechas ni del historial.
+export function getMaintenanceInfo(vehicle: Reading): MaintenanceInfo {
+  const { kilometraje: actual, kilometrajeProximaMantencion: target,
+    kilometrajeUltimaMantencion: last, intervaloMantencionKm: interval } = vehicle;
+  const base = {
+    kilometrajeActual: validKm(actual) ? actual : null,
+    kilometrajeProgramado: validKm(target, 1) ? target : null,
+  };
+  const unknown = (situacion: MaintenanceInfo["situacion"], mensaje: string): MaintenanceInfo => ({
+    ...base, estado: "Sin configurar", situacion, mensaje,
+    kilometrosRestantes: null, kilometrosExcedidos: null,
+  });
+  if ((actual != null && !validKm(actual)) || (target != null && !validKm(target, 1)) ||
+      (last != null && !validKm(last)) || (interval != null && !validKm(interval, 1))) {
+    return unknown("datos_invalidos", "Revise los kilometrajes y el intervalo de mantención.");
+  }
+  if (last != null && ((actual != null && last > actual) || (target != null && last >= target))) {
+    return unknown("datos_contradictorios", "La última mantención supera el odómetro o alcanza la próxima mantención.");
+  }
+  if (actual == null) return unknown("sin_lectura", "Falta registrar el kilometraje actual.");
+  if (target == null) return unknown("sin_programacion", "Falta programar la próxima mantención por kilometraje.");
+
+  const remaining = target - actual;
+  const km = Math.abs(remaining).toLocaleString("es-CL");
+  const distances = { ...base, kilometrosRestantes: Math.max(0, remaining), kilometrosExcedidos: Math.max(0, -remaining) };
+  if (remaining > 0) {
+    const notice = upcoming(remaining, PREVENTIVE_NOTICE_KM);
+    return { ...distances, ...notice, situacion: notice.estado === "Por vencer" ? "proxima" : "vigente" };
+  }
+  if (remaining === 0) return {
+    ...distances, estado: "Requerida", situacion: "requerida", mensaje: "Se alcanzó el kilometraje de mantención.",
+  };
+  if (-remaining <= CONDITIONAL_TOLERANCE_KM) return {
+    ...distances, estado: "Vencida", situacion: "tolerancia_condicionada",
+    mensaje: `Exceso de ${km} km. La tolerancia exige verificar aceite, refrigerante y estado general. No autoriza la salida.`,
+  };
+  return {
+    ...distances, estado: "Vencida", situacion: "limite_superado",
+    mensaje: `Exceso de ${km} km. Se superó el límite de ${CONDITIONAL_TOLERANCE_KM} km.`,
+  };
+}
+
+export function validatePreventivePlan(vehicle: Reading) {
+  const result = getMaintenanceInfo(vehicle);
+  if (result.estado === "Sin configurar" && result.situacion !== "sin_programacion") {
+    throw new Error(result.mensaje);
+  }
+}
+
+// Los avisos heredados más anticipados se mantienen separados del criterio SEGEA.
+// El sincronizador existente conserva su umbral hasta abordar las tareas.
+export function legacyMaintenanceInfo(vehicle: Vehicle):
+  Pick<MaintenanceInfo, "estado" | "mensaje"> {
+  // Contrato de 87b16a6. Las inconsistencias auxiliares se muestran en
+  // getMaintenanceInfo, sin ocultar una obligación con lectura y meta válidas.
+  const { kilometraje: current, kilometrajeProximaMantencion: target,
+    umbralAlertaMantencionKm: threshold } = vehicle;
+  if (!validKm(current) || !validKm(target, 1)) {
+    return { estado: "Sin configurar", mensaje: "No existe un kilometraje válido de próxima mantención." };
+  }
+  const remaining = target - current;
+  if (remaining < 0) return {
+    estado: "Vencida", mensaje: `Mantención excedida en ${Math.abs(remaining).toLocaleString("es-CL")} km.`,
+  };
+  if (remaining === 0) return { estado: "Requerida", mensaje: "Se alcanzó el kilometraje de mantención." };
+  if (!validKm(threshold)) return { estado: "Sin configurar", mensaje: "Falta configurar el umbral de alerta." };
+  return upcoming(remaining, threshold);
+}

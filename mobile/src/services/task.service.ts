@@ -3,7 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { tasks } from "../data/tasks";
 import { Task, TaskPriority, TaskHistory, TaskAction } from "../types/Task";
 import { Vehicle } from "../types/Vehicle";
-import { getMaintenanceInfo, loadVehicles, getVehicleById } from "./vehicle.service";
+import { loadVehicles, getVehicleById } from "./vehicle.service";
+import { legacyMaintenanceInfo } from "./preventiveMaintenance.service";
 import { loadMaintenances, getMaintenanceById } from "./maintenance.service";
 import { maintenanceDocumentExists } from "./maintenanceDocument.service";
 import { loadMembers, getMemberById } from "./member.service";
@@ -481,7 +482,7 @@ export async function syncVehicleMaintenanceTask(
       );
     }
 
-    const maintenance = getMaintenanceInfo(vehicle);
+    const maintenance = legacyMaintenanceInfo(vehicle);
 
     const target = vehicle.kilometrajeProximaMantencion;
 

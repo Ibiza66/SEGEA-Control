@@ -13,12 +13,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { getNotifications } from "../../src/services/notification.service";
+import { getNotifications, groupNotifications, type LocalNotification } from "../../src/services/notification.service";
 import { Notification } from "../../src/types/notification";
 
 import {
   loadVehicles,
   getVehiclesWithMaintenanceAlerts,
+  PREVENTIVE_NOTICE_KM,
 } from "../../src/services/vehicle.service";
 
 import { getCurrentUser } from "../../src/services/auth.service";
@@ -41,7 +42,8 @@ function notificationText(notification: Notification) {
 export default function NotificationsTab() {
   const insets = useSafeAreaInsets();
 
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [items, setNotifications] = useState<LocalNotification[]>([]);
+  const { references, deadlines: notifications } = groupNotifications(items);
   const [maintenanceAlerts, setMaintenanceAlerts] = useState<
     MaintenanceAlert[]
   >([]);
@@ -111,7 +113,7 @@ export default function NotificationsTab() {
     ).length +
     maintenanceAlerts.filter(
       ({ maintenance }) =>
-        maintenance.estado === "Por vencer"
+        maintenance.estado === "Por vencer" || maintenance.estado === "Sin configurar"
     ).length;
 
   const totalAlerts =
@@ -179,7 +181,7 @@ export default function NotificationsTab() {
               </View>
             </View>
 
-            {totalAlerts === 0 && (
+            {totalAlerts === 0 && references.length === 0 && (
               <View style={styles.emptyCard}>
                 <Ionicons
                   name="checkmark-circle-outline"
@@ -204,7 +206,7 @@ export default function NotificationsTab() {
                 </Text>
 
                 {maintenanceAlerts.map(
-                  ({ vehicle, maintenance }) => {
+                  ({ vehicle, maintenance, avisoAnterior }) => {
                     const critical =
                       maintenance.estado === "Vencida" ||
                       maintenance.estado === "Requerida";
@@ -213,8 +215,9 @@ export default function NotificationsTab() {
                       ? "#DC2626"
                       : "#D97706";
 
-                    const title =
-                      maintenance.estado === "Vencida"
+                    const title = avisoAnterior ? "Aviso preventivo anterior"
+                      : maintenance.estado === "Sin configurar" ? "Verificar programación"
+                      : maintenance.estado === "Vencida"
                         ? "Mantención vencida"
                         : maintenance.estado === "Requerida"
                           ? "Mantención requerida"
@@ -265,7 +268,7 @@ export default function NotificationsTab() {
                             { color },
                           ]}
                         >
-                          {maintenance.estado}
+                          {avisoAnterior ? `Fuera del aviso de ${PREVENTIVE_NOTICE_KM} km` : maintenance.estado}
                         </Text>
 
                         <Text style={styles.cardText}>
@@ -279,9 +282,8 @@ export default function NotificationsTab() {
                             Kilometraje actual
                           </Text>
                           <Text style={styles.infoValue}>
-                            {vehicle.kilometraje.toLocaleString(
-                              "es-CL"
-                            )} km
+                            {maintenance.kilometrajeActual === null ? "Sin confirmar"
+                              : `${maintenance.kilometrajeActual.toLocaleString("es-CL")} km`}
                           </Text>
                         </View>
 
@@ -290,8 +292,8 @@ export default function NotificationsTab() {
                             Próxima mantención
                           </Text>
                           <Text style={styles.infoValue}>
-                            {vehicle.kilometrajeProximaMantencion
-                              ?.toLocaleString("es-CL")} km
+                            {maintenance.kilometrajeProgramado === null ? "Sin confirmar"
+                              : `${maintenance.kilometrajeProgramado.toLocaleString("es-CL")} km`}
                           </Text>
                         </View>
 
@@ -353,6 +355,21 @@ export default function NotificationsTab() {
                     <Text style={styles.cardDate}>
                       {notificationText(notification)}
                     </Text>
+                  </View>
+                ))}
+              </>
+            )}
+
+            {references.length > 0 && (
+              <>
+                <Text style={styles.section}>Referencias de calendario</Text>
+                <Text style={styles.subtitle}>
+                  Estas fechas son informativas. La mantención preventiva se controla por kilometraje.
+                </Text>
+                {references.map(item => (
+                  <View key={item.id} style={[styles.card, { borderLeftColor: Theme.colors.textSecondary }]}>
+                    <Text style={styles.cardTitle}>{item.icon} {item.title}</Text>
+                    <Text style={styles.cardText}>{item.description} · {item.fechaReferencia}</Text>
                   </View>
                 ))}
               </>

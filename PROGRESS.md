@@ -8,6 +8,39 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F06.2 · Control preventivo por kilometraje desde `87b16a6`
+
+**F06.2 técnicamente aprobada.** Se conserva F06.1 como auditoría previa. F06 y M5.7.6.6.7.4 siguen abiertos. La [planificación](docs/06-Roadmap.md) incorpora las [reglas confirmadas](docs/Reglas-Empresariales-SEGEA.md). No se asignan números nuevos a bloques pendientes.
+
+**Auditoría.** El cálculo anterior dependía de un umbral por vehículo, agrupaba todos los excesos y podía informar cero kilómetros excedidos sin una meta válida. El cierre sugería sumar el intervalo al kilometraje actual. Al guardar otra ficha se podía sobrescribir la programación, la fecha o la referencia de una intervención posterior.
+
+**Cálculo.** [getMaintenanceInfo](mobile/src/services/preventiveMaintenance.service.ts) compara la lectura registrada con la próxima mantención explícita. A 601 km sigue vigente, entre 600 y 1 km avisa, al alcanzar la meta requiere mantención, entre 1 y 500 km de exceso exige comprobar aceite, refrigerante y estado general y desde 501 km señala el límite superado. La propiedad `situacion` distingue estos casos y los de lectura ausente, falta de programación, datos inválidos o contradictorios. Si no hay cálculo verificable, ambas distancias quedan en `null`. El resultado no decide aptitud ni acredita que se hayan realizado los controles.
+
+**Persistencia y compatibilidad.** Se usan los campos existentes de `vehicles`, sin migrar la colección. Los 10.000 km son una referencia por vehículo. Se retiró la sugerencia automática del cierre. Las fechas anteriores conservan su valor original y sus avisos separados. Una correctiva puede incrementar el odómetro, sin reprogramar el ciclo preventivo. El formulario comunica por separado los cambios de fecha y de plan a `updateVehicle` junto con la ficha original. Sin indicación explícita se mantiene el ciclo vigente. La cola compara la base antes de guardar y protege la última lectura, referencias e historial. Esta protección opera en el proceso local y no aporta transacciones entre colecciones o dispositivos.
+
+**Avisos.** La ficha, la vista previa y el mensaje posterior al check-in utilizan el cálculo centralizado. Los avisos por kilometraje conservan su alcance administrativo y distinguen un aviso anterior más anticipado de la ventana actual de 600 km. Un umbral anterior menor o ausente no retrasa la advertencia. El sincronizador de tareas existente mantiene su criterio anterior separado. No se añade generación automática ni se retiran los avisos por fecha. Se permite conservar una ficha incompleta con programación pendiente.
+
+**Validación automatizada.** Pasaron los [23 casos nuevos](mobile/scripts/tests/preventiveMaintenance.integration.test.cjs) y 484 anteriores. Son 507 casos distintos y 815 ejecuciones satisfactorias, incluidos 154 temporales por zona en America/Santiago, UTC y Asia/Tokyo. Se usó almacenamiento simulado para concurrencia, restauración, edición desactualizada, permisos, errores de escritura, historial y separación de correctivas. TypeScript y ESLint de los ocho archivos móviles sin incidencias. ESLint general sin errores y con 10 advertencias anteriores. Diff comprobado sin errores.
+
+### F06.2 · Correcciones posteriores a la revisión
+
+Los 507 casos anteriores no detectaron dos defectos. Antes de corregirlos fallaron seis pruebas nuevas. Dos reprodujeron la omisión de tareas por intervalo inválido o kilometraje anterior incoherente, tres clasificaron una fecha de hoy como crítica con distintos kilometrajes y una confirmó el guardado de una fecha sin selección.
+
+El sincronizador conserva los criterios de 87b16a6 independientemente de las advertencias del cálculo estricto. Una comparación adicional de estado y mensaje coincidió en 3.744 combinaciones, excluidas del conteo de pruebas. Las referencias de calendario se muestran separadas de las obligaciones por kilometraje y de los contadores de vencimiento. No determinan aptitud. La fecha es opcional y requiere selección explícita al crear el vehículo. Se preservan los valores históricos.
+
+**Regresión tras las correcciones.** Pasaron 522 casos distintos, incluidos 15 adicionales. Se completaron 906 ejecuciones satisfactorias con 522 en America/Santiago y 192 en cada una de UTC y Asia/Tokyo, incluidos los 38 de F06.2 y 89 de F05 por zona. TypeScript, ESLint de los 11 archivos móviles y git diff --check sin errores ni advertencias de código. ESLint general con 10 advertencias anteriores y cero errores.
+
+**Validación agrupada pendiente en Android.** El formulario y el almacenamiento se probaron con simulaciones. Verificar omisión, cancelación y selección de fecha, reapertura, referencias históricas junto a avisos por kilometraje, contadores y sincronización repetida sin duplicados. La revisión definitiva confirmó los 522 casos y las 906 ejecuciones. F06.2 queda técnicamente aprobada y M5.7.6.6.7.4 sigue abierta.
+
+**Próximos bloques pendientes**
+
+1. Identificar vehículos sin objetivo y completar la programación con datos autorizados. Confirmar la base del intervalo antes de proponer cálculos futuros.
+2. Validar la sustitución de los avisos heredados y la compatibilidad con las tareas existentes antes de retirarlos o cambiar su sincronización.
+3. Registrar las tres verificaciones de tolerancia y su evidencia. Integrar con F07 el rechazo por exceso superior a 500 km cuando corresponda.
+4. Revisar certificados de taller, cierre preventivo y recuperación del historial, manteniendo la independencia de correctivas. Coordinar la comunicación por correo con la arquitectura de notificaciones.
+
+**Validación agrupada pendiente en Android.** Crear y editar con y sin objetivo, reiniciar, comprobar avisos anteriores y actuales, recorrer 601, 600, 1 y 0 km restantes y 1, 499, 500 y 501 km de exceso desde check-in. Contrastar la ficha y los avisos según el rol. Verificar que una edición anterior no revierta una intervención y que una correctiva no cambie el programa. No se realizaron pruebas físicas.
+
 ## F05 · Ampliación documental mensual desde `195cb07`
 
 **Adaptación mensual técnicamente aprobada.** Sigue pendiente la [validación física agrupada en Android](docs/Validacion-F05.md). La validación del 25/12/2026 conserva su alcance diario original. F05 integral permanece abierto hasta implementar el rechazo operacional correspondiente y resolver las notificaciones por correo. M5.7.6.6.7.4 sigue abierta.

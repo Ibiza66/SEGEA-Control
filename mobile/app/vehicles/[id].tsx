@@ -172,8 +172,8 @@ export default function VehicleDetailScreen() {
           <TechnicalInspectionStatus vehicleId={vehicle.id} />
 
           <Text style={styles.item}>
-            Mantención:{" "}
-            {vehicle.mantencion.toLocaleDateString("es-CL")}
+            Fecha de referencia de mantención:{" "}
+            {vehicle.mantencion?.toLocaleDateString("es-CL") ?? "Sin registrar"}
           </Text>
 
           {canInspect && (

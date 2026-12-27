@@ -42,7 +42,8 @@ export interface Vehicle {
   revisionTecnica?: Date;
   precisionRevisionTecnica?: "diaria" | "mensual";
   origenRevisionTecnica?: "selector" | "semilla-utc";
-  mantencion: Date;
+  // Referencia de calendario opcional, independiente del objetivo por kilometraje.
+  mantencion?: Date;
   permisoCirculacion?: string;
   soap?: string;
 
