@@ -1,0 +1,193 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { checklistCatalog } from "../config/checklistCatalog";
+import type { ChecklistReference, ChecklistSnapshot, ChecklistSubmission } from "../types/ChecklistTemplate";
+import type { InspectionVehicleIdentity } from "../types/Inspection";
+import { isStoredInstant } from "../utils/dateFormatting";
+import { createChecklistCatalog } from "../utils/checklistTemplate";
+import { captureSessionCheck, getCurrentUser } from "./auth.service";
+import { loadPreventiveVehicle } from "./vehicle.service";
+
+// El id pertenece al espacio de checklists del trabajador. Nunca es un id de inspección.
+// Una copia sellada es evidencia preparada, no acredita envío ni aptitud operacional.
+export type StoredChecklist = Readonly<{
+  id: string;
+  revision: number;
+  estado: "borrador" | "sellado";
+  trabajadorId: string;
+  trabajadorNombre: string;
+  vehiculo: InspectionVehicleIdentity;
+  copia: ChecklistSnapshot;
+}>;
+
+type Context = {
+  key: string;
+  owner: string;
+  name: string;
+  verify: () => void;
+};
+
+// El objeto devuelto actúa como base de edición solo durante su sesión.
+// Después de reiniciar o reingresar se necesita una lectura nueva.
+const sessions = new WeakMap<StoredChecklist, () => void>();
+let queue = Promise.resolve();
+
+function check(ok: unknown): asserts ok {
+  if (!ok) throw new Error("Checklist incompatible, desactualizado o no disponible.");
+}
+
+function text(value: unknown): asserts value is string {
+  check(typeof value === "string" && value.length && value.trim() === value);
+}
+
+function context(): Context {
+  const verify = captureSessionCheck();
+  const user = getCurrentUser();
+  check(user?.activo && user.rol === "trabajador");
+  text(user.id);
+  const name = [user.nombre, user.apellido].join(" ").trim();
+  text(name);
+  return { key: "checklists_v1:" + user.id, owner: user.id, name, verify };
+}
+
+// Control de corrupción accidental. No es una firma ni autentica el almacenamiento.
+function checksum(payload: string) {
+  let hash = 2166136261;
+  for (let i = 0; i < payload.length; i++) {
+    hash = Math.imul(hash ^ payload.charCodeAt(i), 16777619);
+  }
+  return hash >>> 0;
+}
+
+function encode(records: readonly StoredChecklist[]) {
+  return JSON.stringify({ version: 1, registros: records, control: checksum(JSON.stringify(records)) });
+}
+
+function restore(ctx: Context, raw: string | null): StoredChecklist[] {
+  if (raw === null) return [];
+  try {
+    const data = JSON.parse(raw);
+    const rows: StoredChecklist[] = data.registros;
+    check(Array.isArray(rows) && raw === encode(rows));
+    const ids = new Set<string>();
+    return rows.map(row => {
+      text(row.id);
+      check(!ids.has(row.id));
+      ids.add(row.id);
+      check(row.trabajadorId === ctx.owner);
+      text(row.trabajadorNombre);
+      check(Number.isSafeInteger(row.revision) && row.revision > 0);
+      check(row.estado === "borrador" || (row.estado === "sellado" && row.revision >= 2));
+      const { version, vehicleId, capturedAt, patente, marca, modelo } = row.vehiculo;
+      text(vehicleId);
+      check(version === 1 && typeof capturedAt === "string" && isStoredInstant(capturedAt));
+      for (const field of [patente, marca, modelo]) if (field !== undefined) text(field);
+      const vehiculo = Object.freeze({ version, vehicleId, capturedAt, patente, marca, modelo });
+      // Solo la misma definición archivada. Nunca sustituir por la versión más reciente.
+      const { plantilla, envio } = row.copia;
+      const references = [plantilla.referencia];
+      const approved = checklistCatalog.resolve(references);
+      check(JSON.stringify(approved) === JSON.stringify(plantilla));
+      const archived = createChecklistCatalog([plantilla]);
+      const copia = row.estado === "sellado"
+        ? archived.snapshot(references, envio)
+        : archived.copyDraft(references, envio);
+      const record = Object.freeze({
+        id: row.id, revision: row.revision, estado: row.estado, trabajadorId: ctx.owner,
+        trabajadorNombre: row.trabajadorNombre, vehiculo, copia,
+      });
+      check(JSON.stringify(record) === JSON.stringify(row));
+      sessions.set(record, ctx.verify);
+      return record;
+    });
+  } catch {
+    throw new Error("No se pudo validar el historial de checklists. Se conserva el almacenamiento original.");
+  }
+}
+
+function serialize<T>(ctx: Context, operation: (rows: StoredChecklist[], raw: string | null) => Promise<T>) {
+  const result = queue.then(async () => {
+    ctx.verify();
+    const raw = await AsyncStorage.getItem(ctx.key);
+    ctx.verify();
+    const value = await operation(restore(ctx, raw), raw);
+    ctx.verify();
+    return value;
+  });
+  queue = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+export async function loadOwnChecklists(): Promise<readonly StoredChecklist[]> {
+  const ctx = context();
+  return serialize(ctx, async rows => Object.freeze(rows));
+}
+
+async function persist(ctx: Context, id: string, vehicleId: string, copia: ChecklistSnapshot,
+  estado: StoredChecklist["estado"], previous?: StoredChecklist) {
+  text(id);
+  text(vehicleId);
+  return serialize(ctx, async (rows, raw) => {
+    const index = rows.findIndex(row => row.id === id);
+    if (previous) {
+      check(index >= 0 && JSON.stringify(rows[index]) === JSON.stringify(previous));
+    } else {
+      check(index === -1);
+    }
+    const vehicle = await loadPreventiveVehicle(vehicleId);
+    ctx.verify();
+    const description = (v: unknown) => typeof v === "string" ? v.trim() || undefined : undefined;
+    const vehiculo = {
+      version: 1 as const, vehicleId, capturedAt: previous?.vehiculo.capturedAt ?? new Date().toISOString(),
+      patente: description(vehicle.patente), marca: description(vehicle.marca), modelo: description(vehicle.modelo),
+    };
+    if (previous) {
+      check(JSON.stringify(previous.vehiculo) === JSON.stringify(vehiculo));
+      check(previous.trabajadorNombre === ctx.name);
+    }
+    const position = previous ? index : rows.length;
+    rows[position] = {
+      id, revision: (previous?.revision ?? 0) + 1, estado, trabajadorId: ctx.owner,
+      trabajadorNombre: ctx.name, vehiculo, copia,
+    };
+    const next = encode(rows);
+    const saved = restore(ctx, next)[position];
+    const current = await AsyncStorage.getItem(ctx.key);
+    ctx.verify();
+    check(current === raw);
+    await AsyncStorage.setItem(ctx.key, next);
+    ctx.verify();
+    const confirmed = await AsyncStorage.getItem(ctx.key);
+    ctx.verify();
+    check(confirmed === next);
+    return saved;
+  });
+}
+
+export async function createChecklistDraft(id: string, vehicleId: string,
+  references: readonly ChecklistReference[], draft: ChecklistSubmission) {
+  const ctx = context();
+  const copy = checklistCatalog.copyDraft(references, draft);
+  return persist(ctx, id, vehicleId, copy, "borrador");
+}
+
+function editing(previous: StoredChecklist) {
+  const ctx = context();
+  const verify = sessions.get(previous);
+  check(verify);
+  verify();
+  check(previous.estado === "borrador" && previous.trabajadorId === ctx.owner);
+  return ctx;
+}
+
+export async function updateChecklistDraft(previous: StoredChecklist, draft: ChecklistSubmission) {
+  const ctx = editing(previous);
+  const copy = checklistCatalog.copyDraft([previous.copia.plantilla.referencia], draft);
+  return persist(ctx, previous.id, previous.vehiculo.vehicleId, copy, "borrador", previous);
+}
+
+// Sellar únicamente la revisión guardada. No se aceptan respuestas ni identidades externas.
+export async function sealChecklist(previous: StoredChecklist) {
+  const ctx = editing(previous);
+  const copy = checklistCatalog.snapshot([previous.copia.plantilla.referencia], previous.copia.envio);
+  return persist(ctx, previous.id, previous.vehiculo.vehicleId, copy, "sellado", previous);
+}

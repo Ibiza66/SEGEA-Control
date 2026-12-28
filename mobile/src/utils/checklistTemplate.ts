@@ -275,7 +275,12 @@ export function createChecklistCatalog(templates: readonly ChecklistTemplate[]) 
     return Object.freeze({ plantilla: copyTemplate(template), envio });
   }
 
-  return Object.freeze({ resolve, start, progress, changeApplicability, replaceAnswer, snapshot });
+  function copyDraft(candidates: readonly ChecklistReference[], draft: ChecklistSubmission): ChecklistSnapshot {
+    const { template, envio } = inspect(candidates, draft);
+    return Object.freeze({ plantilla: copyTemplate(template), envio });
+  }
+
+  return Object.freeze({ resolve, start, progress, changeApplicability, replaceAnswer, copyDraft, snapshot });
 }
 
 function copyAnswer(answer: ChecklistAnswer, question: ChecklistQuestion, options: readonly ChecklistOption[],
