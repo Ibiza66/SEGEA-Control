@@ -8,6 +8,59 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F07 · Contrato de plantillas versionadas desde 847af9c · Aprobación técnica
+
+**Revisión definitiva.** Se aprobaron los cinco archivos del bloque. Se repitieron los 828 casos en cada una de las tres zonas con 2.484 ejecuciones satisfactorias. En 624 comparaciones adicionales en memoria, el catálogo y el validador vigente coincidieron al combinar los 13 puntos con las cuatro condiciones, tres valores de cumplimiento y presencia o ausencia de observación y motivo. Estas comparaciones no se suman a la suite. Sin cambios en servicios operacionales, pantallas ni configuración provisional. F07 integral y M5.7.6.6.7.4 permanecen abiertas.
+
+**Alcance técnico.** Los [contratos](mobile/src/types/ChecklistTemplate.ts) distinguen referencia, plantilla, secciones, preguntas, opciones, respuestas, aplicabilidad, envío y copia histórica. El [catálogo](mobile/src/config/checklistCatalog.ts) registra únicamente el código técnico `vehiculo` con la versión existente `vehiculo-provisional-1`. Deriva sus 13 identificadores, nombres, orden, criticidad y condiciones de la [configuración vigente](mobile/src/config/vehicleChecklist.ts). Conserva Bueno, Malo, Con observaciones y No aplica, con sus valores de cumplimiento y requisitos actuales de observación y justificación. Los números ordinales del catálogo son metadatos locales. No se añaden a las inspecciones anteriores.
+
+**Validación.** La [utilidad pura](mobile/src/utils/checklistTemplate.ts) recibe referencias previamente autorizadas. Exige una sola asignación explícita por código y versión textual exactos. Rechaza versiones desconocidas, duplicados, referencias ambiguas, respuestas de otra sección y contradicciones entre pregunta, condición, criticidad y cumplimiento. Admite reiniciar la numeración por sección con identificadores distintos, por ejemplo `general.01` y `especial.01`. Una sección fija debe aplicar. En una condicional se distingue `pendiente` de `aplica` y `no_aplica`. La primera decisión impide finalizar la copia, la segunda exige todas las respuestas y la tercera exige conservar la decisión sin respuestas. Una respuesta individual «No aplica» es independiente de esta decisión.
+
+**Compatibilidad y límites.** La función snapshot prepara copias independientes congeladas en memoria, incluidas las listas de referencias fotográficas. No copia archivos físicos ni persiste la plantilla. La serialización por sí sola no conserva la congelación. La futura lectura deberá validar la copia guardada sin sustituirla por la plantilla actual. La utilidad no lee sesiones, almacenamiento ni inventarios. No resuelve asignaciones por cliente, proyecto, faena o tipo de vehículo. El flujo visible, el formato de marcadores, las inspecciones sin versión, la revisión humana, la recuperación y el motor operacional permanecen intactos. Sin migraciones ni reconstrucción histórica. El catálogo de equipos sigue separado.
+
+**Comprobaciones.** Pasaron las [35 pruebas nuevas](mobile/scripts/tests/checklistTemplate.unit.test.cjs) y los 793 casos anteriores en America/Santiago, UTC y Asia/Tokyo. Son 828 casos distintos y 2.484 ejecuciones satisfactorias. Por zona, 666 casos de node:test, 134 internos de siete suites y 28 en TypeScript. Se contrastaron las cuatro respuestas con el validador y los marcadores vigentes. Se probaron mutaciones anidadas, nombres especiales, accesores, listas incompletas, referencias heredadas y versiones contradictorias. TypeScript y comprobaciones de Git sin errores. ESLint sin advertencias en los archivos nuevos y nueve advertencias previas en el conjunto, sin errores. Sin validación física. F07 integral y M5.7.6.6.7.4 siguen abiertas.
+
+### Matriz técnica auditada de R-PREV-05 v.7
+
+Referencia documental de la auditoría aprobada. Hoja `r-prev-05`, M3 = 7, M4 = 05/08/2026. Se excluyen planilla, imágenes y datos personales. La matriz resume correspondencias por número original. G representa las 49 comprobaciones generales y E las 11 especiales, que reinician su numeración. Ninguna se incorporó al catálogo activo. El símbolo — indica ausencia de correspondencia específica con los 13 puntos o de causa crítica confirmada.
+
+| Números | Contenido de referencia | Ítem vigente o fuente | Alcance y decisiones pendientes |
+|---|---|---|---|
+| G01–G05 | Altas, bajas, posición, giro y freno | Luces | F07 requiere identificar luces quemadas. |
+| G06 | Luz y alarma sonora de retroceso | Luces, parcial | Separar falla de luz y alarma. |
+| G07–G08 | Baliza y pértiga | — | Confirmar alcance de baliza. |
+| G09 | Estado de neumáticos | Neumáticos | F07, mal estado. |
+| G10 | Traba de tuercas y pernos | — | — |
+| G11–G12 | Repuesto y presión de aire | Neumáticos, parcial | Confirmar alcance y criterios. |
+| G13–G16 | Escape, dos cuñas, barra antivuelco, reja de luneta | — | — |
+| G17 | Botiquín | Botiquín | — |
+| G18–G20 | Tablas de autorescate, airbag doble y apoyacabezas | — | — |
+| G21 | Cinturones de seguridad | Cinturones | — |
+| G22 | Tablero | — | — |
+| G23–G24 | Bocina y limpiaparabrisas | Bocina y limpiaparabrisas | — |
+| G25 | Lavaparabrisas | Limpiaparabrisas, parcial | Comprobación distinta. |
+| G26 | Parabrisas | — | F07 requiere identificar rotura. |
+| G27 | Calefacción y aire acondicionado | — | F07 requiere distinguir el sistema afectado. |
+| G28–G30 | Velocímetro, cierre de puertas, ventanillas | — | — |
+| G31 | Espejo retrovisor | Espejos, parcial | Confirmar alcance. |
+| G32–G33 | Frenos ABS y freno de mano | Frenos, parcial | F07, precisar alcance de cada prueba. |
+| G34–G35 | Gata y llave de cambio de neumático | — | — |
+| G36 | Triángulos reglamentarios | Triángulos de seguridad | — |
+| G37–G42 | Chaleco, cinta reflectante, láminas, identificación y logos, limpieza, malla de carga | — | — |
+| G43–G45 | Cable pasacorriente, GPS y pérdida de fluido general | — | G45 no sustituye el control general de F06. |
+| G46 | Nivel de aceite | Nivel de aceite | Tolerancia F06. |
+| G47 | Nivel de agua | Nivel de refrigerante, posible | Equivalencia pendiente de SEGEA. |
+| G48 | Nivel de líquido de frenos | Frenos, parcial | Confirmar alcance F07. |
+| G49 | Nivel de dirección hidráulica | — | — |
+| E01–E06 | Cadenas, tensores y llave, eslinga y estrobo, frazadas, grilletes, pala, linterna | — | Aplicabilidad por confirmar. |
+| E07 | Segundo neumático de repuesto | Neumáticos, parcial | Confirmar alcance de F07. |
+| E08–E11 | Alimentos y agua, saco de yute, sal, linterna y pilas | — | Conservar E06 y E11 por separado. |
+| Filas 6–8 | Kilometraje y mantención | Odómetro y objetivo F06 | F07, exceso superior a 500 km. Falta conservar la meta en todos los rangos. |
+| Filas 9–18 | Documentos vehiculares, acreditaciones y licencias | Documentación, F05 y F07 | Permiso, SOAP y revisión técnica vencidos son causas confirmadas. No extrapolar a gases, acreditaciones o licencias. |
+| Filas 43–45 | Extintores en cabina y pick-up | Extintor y evidencia F07 | Vencimiento confirmado, sin inferir cantidad obligatoria. |
+
+**Pendientes empresariales.** La versión 7 distingue Bueno, Malo o No Funciona, No Aplica y Falta Colocar / Implementar. No se equipara esta última a Con observaciones. Quedan por confirmar las asignaciones, quién decide la aplicabilidad especial, excepciones por pregunta, observaciones y fotos obligatorias, tratamiento de datos insuficientes, licencias, daños, combustible y firmas. Las filas 46–59 distinguen daños, combustible, observaciones, responsable y validador. No se añaden causas de rechazo ni se activa la autorización operacional. Tras una futura integración, comprobar en Android la selección, el avance y la revisión manual, el progreso, las secciones condicionales, la recuperación y la lectura de inspecciones anteriores.
+
 ## F07 · Vencimientos documentales y extintores desde ea7094f · Aprobación técnica
 
 **Revisión definitiva.** Bloque documental técnicamente aprobado. Se repitieron los 793 casos en cada una de las tres zonas, incluidas las 23 regresiones de D01. Se verificaron por separado 630 comparaciones en memoria con distintos desplazamientos y diferencias inferiores al milisegundo, sin sumarlas a los casos permanentes. Se mantiene la comparación exacta de los originales al recuperar operaciones. Validación física agrupada pendiente. F07 integral y M5.7.6.6.7.4 permanecen abiertas, sin activar la autorización operacional.
