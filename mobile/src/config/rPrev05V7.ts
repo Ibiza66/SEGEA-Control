@@ -3,6 +3,11 @@ import type { ChecklistTemplate } from "../types/ChecklistTemplate";
 // Fuente verificada en M2:M4 y A21. Solo se retira el relleno exterior de las celdas.
 // Los identificadores se fijan por número impreso, sin depender del índice de la lista.
 export function createRPrev05V7(): ChecklistTemplate {
+  const condiciones = ["Bueno", "Malo o No Funciona", "No Aplica", "Falta Colocar / Implementar"];
+  const pendiente = (pregunta: { id: string; numero: number; nombre: string }) => ({
+    ...pregunta,
+    requisitos: condiciones.map(condicion => ({ condicion, estado: "pendiente" as const })),
+  });
   return {
     referencia: { codigo: "R-PREV-05", version: "7" },
     fuente: {
@@ -11,12 +16,7 @@ export function createRPrev05V7(): ChecklistTemplate {
       fecha: "2026-08-05",
       sha256: "6dcc9686e0e1d4a26212ae57aef639e8f5ca76a85081a7cdae64af6614c1fbe5",
     },
-    opciones: [
-      "Bueno",
-      "Malo o No Funciona",
-      "No Aplica",
-      "Falta Colocar / Implementar",
-    ].map(condicion => ({
+    opciones: condiciones.map(condicion => ({
       condicion,
       requiereObservacion: "pendiente" as const,
       requiereMotivo: "pendiente" as const,
@@ -76,7 +76,7 @@ export function createRPrev05V7(): ChecklistTemplate {
           { id: "general.47", numero: 47, nombre: "Verificar Nivel de Agua" },
           { id: "general.48", numero: 48, nombre: "Verificar Nivel Liquido de frenos" },
           { id: "general.49", numero: 49, nombre: "Verificar Nivel dirección Hidráulica" },
-        ],
+        ].map(pendiente),
       },
       {
         id: "especial",
@@ -94,7 +94,7 @@ export function createRPrev05V7(): ChecklistTemplate {
           { id: "especial.09", numero: 9, nombre: "Saco de Yute" },
           { id: "especial.10", numero: 10, nombre: "Sal" },
           { id: "especial.11", numero: 11, nombre: "Linterna/Pilas" },
-        ],
+        ].map(pendiente),
       },
     ],
   };

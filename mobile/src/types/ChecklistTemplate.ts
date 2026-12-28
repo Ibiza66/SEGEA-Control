@@ -17,11 +17,29 @@ export type ChecklistOption = Readonly<{
   requiereMotivo: boolean | "pendiente";
 }>;
 
+export type ChecklistField = Readonly<{
+  id: string;
+  tipo: "texto" | "numero" | "booleano";
+}>;
+
+// Las reglas de pregunta se suman a las exigencias de la opción de plantilla.
+export type QuestionRule =
+  | Readonly<{ condicion: string; estado: "pendiente" | "prohibida" }>
+  | Readonly<{
+      condicion: string;
+      estado: "permitida";
+      observacion: boolean;
+      fotografia: boolean;
+      justificacion: boolean;
+      campos: readonly ChecklistField[];
+    }>;
+
 export type ChecklistQuestion = Readonly<{
   id: string;
   numero: number;
   nombre: string;
   criticidad?: ChecklistCriticality;
+  requisitos?: readonly QuestionRule[];
 }>;
 
 export type ChecklistSection = Readonly<{
@@ -48,6 +66,8 @@ export type ChecklistAnswer = Readonly<{
   cumple?: boolean | null;
   observacion: string;
   motivoNoAplica?: string;
+  justificacion?: string;
+  complementos?: readonly Readonly<{ id: string; valor: string | number | boolean }>[];
   foto?: string;
   fotos?: readonly string[];
 }>;
@@ -66,4 +86,17 @@ export type ChecklistSubmission = Readonly<{
 export type ChecklistSnapshot = Readonly<{
   plantilla: ChecklistTemplate;
   envio: ChecklistSubmission;
+}>;
+
+export type ChecklistProgress = Readonly<{
+  aplicables: number;
+  respondidas: number;
+  completas: number;
+  total: number | null;
+  porcentajeRespondido: number | null;
+  porcentaje: number | null;
+  seccionesPendientes: readonly string[];
+  reglasPendientes: boolean;
+  faltantes: readonly Readonly<{ itemId: string; motivos: readonly string[] }>[];
+  finalizable: boolean;
 }>;

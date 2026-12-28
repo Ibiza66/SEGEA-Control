@@ -1,7 +1,7 @@
 import { isCivilDate } from "../services/technicalInspection.service";
 import type {
   Applicability, ChecklistAnswer, ChecklistOption, ChecklistQuestion, ChecklistReference,
-  ChecklistSnapshot, ChecklistSubmission, ChecklistTemplate,
+  ChecklistSnapshot, ChecklistSubmission, ChecklistTemplate, ChecklistProgress, QuestionRule,
 } from "../types/ChecklistTemplate";
 
 function requireValid(condition: unknown, message: string): asserts condition {
@@ -51,6 +51,35 @@ function unique<T>(seen: Set<T>, value: T) {
   seen.add(value);
 }
 
+function copyRules(rules: readonly QuestionRule[], conditions: Set<string>) {
+  list(rules);
+  const remaining = new Set(conditions);
+  const result = rules.map(rule => {
+    record(rule, ["condicion", "estado", "observacion", "fotografia", "justificacion", "campos"]);
+    requireValid(remaining.delete(rule.condicion), "Regla duplicada o de otra opción.");
+    if (rule.estado !== "permitida") {
+      record(rule, ["condicion", "estado"]);
+      requireValid(rule.estado === "pendiente" || rule.estado === "prohibida", "Estado de regla inválido.");
+      return Object.freeze({ ...rule });
+    }
+    requireValid(typeof rule.observacion === "boolean" && typeof rule.fotografia === "boolean" &&
+      typeof rule.justificacion === "boolean", "Requisitos sin confirmar.");
+    list(rule.campos, true);
+    const ids = new Set<string>();
+    const campos = rule.campos.map(field => {
+      record(field, ["id", "tipo"]);
+      identifier(field.id);
+      unique(ids, field.id);
+      requireValid(["texto", "booleano", "numero"].includes(field.tipo), "Tipo de campo desconocido.");
+      return Object.freeze({ ...field });
+    });
+    return Object.freeze({ ...rule, campos: Object.freeze(campos) });
+  });
+  requireValid(!remaining.size && result.some(rule => rule.estado !== "prohibida"),
+    "Configuración de respuestas incompleta o sin opciones disponibles.");
+  return Object.freeze(result);
+}
+
 function copyTemplate(template: ChecklistTemplate): ChecklistTemplate {
   record(template, ["referencia", "fuente", "opciones", "secciones"]);
   const referencia = reference(template.referencia);
@@ -87,7 +116,7 @@ function copyTemplate(template: ChecklistTemplate): ChecklistTemplate {
     list(section.preguntas);
     const numbers = new Set<number>();
     const preguntas = section.preguntas.map(question => {
-      record(question, ["id", "numero", "nombre", "criticidad"]);
+      record(question, ["id", "numero", "nombre", "criticidad", "requisitos"]);
       identifier(question.id);
       identifier(question.nombre);
       unique(questions, question.id);
@@ -97,7 +126,8 @@ function copyTemplate(template: ChecklistTemplate): ChecklistTemplate {
       requireValid(question.criticidad === undefined ||
         ["Critico", "No critico", "Condicional", "Por definir"].includes(question.criticidad),
         "Criticidad desconocida.");
-      return Object.freeze({ ...question });
+      if (question.requisitos === undefined) return Object.freeze({ ...question });
+      return Object.freeze({ ...question, requisitos: copyRules(question.requisitos, conditions) });
     });
     return Object.freeze({ ...section, preguntas: Object.freeze(preguntas) });
   });
@@ -125,16 +155,35 @@ export function createChecklistCatalog(templates: readonly ChecklistTemplate[]) 
     return template;
   }
 
-  function snapshot(candidates: readonly ChecklistReference[], submission: ChecklistSubmission): ChecklistSnapshot {
+  function start(candidates: readonly ChecklistReference[]): ChecklistSubmission {
+    const template = resolve(candidates);
+    return Object.freeze({
+      referencia: template.referencia,
+      secciones: Object.freeze(template.secciones.map(section => Object.freeze({
+        seccionId: section.id,
+        aplicabilidad: section.aplicabilidad === "fija" ? "aplica" as const : "pendiente" as const,
+        respuestas: Object.freeze([]),
+      }))),
+    });
+  }
+
+  // Una sola validación para borrador, progreso y copia final. Los datos
+  // incompatibles se rechazan. La información aún no ingresada se enumera.
+  function inspect(candidates: readonly ChecklistReference[], submission: ChecklistSubmission) {
     const template = resolve(candidates);
     record(submission, ["referencia", "secciones"]);
     const ref = reference(submission.referencia);
     requireValid(resolve([ref]) === template, "La versión del envío no coincide con la asignada.");
-    // Consultar el catálogo no habilita finalizar envíos con reglas sin definir.
-    requireValid(!template.opciones.some(option => option.requiereObservacion === "pendiente" ||
-      option.requiereMotivo === "pendiente"), "Requisitos de respuesta pendientes de definición.");
     list(submission.secciones);
     const remaining = new Map(template.secciones.map(section => [section.id, section]));
+    const seccionesPendientes: string[] = [];
+    const faltantes: { itemId: string; motivos: readonly string[] }[] = [];
+    let aplicables = 0;
+    let respondidas = 0;
+    const reglasPendientes = template.opciones.some(option =>
+      option.requiereObservacion === "pendiente" || option.requiereMotivo === "pendiente") ||
+      template.secciones.some(s => s.preguntas.some(q => q.requisitos?.some(r => r.estado === "pendiente")));
+
     const secciones = submission.secciones.map(group => {
       record(group, ["seccionId", "aplicabilidad", "respuestas"]);
       const section = remaining.get(group.seccionId);
@@ -142,45 +191,145 @@ export function createChecklistCatalog(templates: readonly ChecklistTemplate[]) 
       remaining.delete(group.seccionId);
       list(group.respuestas, true);
       requireValid(isApplicability(group.aplicabilidad), "Aplicabilidad desconocida.");
-      requireValid(group.aplicabilidad !== "pendiente", "Aplicabilidad pendiente de confirmar.");
       const applies = group.aplicabilidad === "aplica";
       requireValid(applies || (section.aplicabilidad === "condicional" && !group.respuestas.length),
         "Aplicabilidad incompatible con la sección o sus respuestas.");
+      if (group.aplicabilidad === "pendiente") seccionesPendientes.push(section.id);
+      if (applies) aplicables += section.preguntas.length;
       const pending = new Map(section.preguntas.map(q => [q.id, q]));
       const respuestas = group.respuestas.map(answer => {
         record(answer, ["itemId", "item", "condicion", "criticidad", "cumple",
-          "observacion", "motivoNoAplica", "foto", "fotos"]);
+          "observacion", "motivoNoAplica", "foto", "fotos", "justificacion", "complementos"]);
         const question = pending.get(answer.itemId);
         requireValid(question, "Pregunta duplicada o ajena a la sección.");
         pending.delete(answer.itemId);
-        return copyAnswer(answer, question, template.opciones);
+        const motivos: string[] = [];
+        const copy = copyAnswer(answer, question, template.opciones, motivos);
+        respondidas++;
+        if (motivos.length) faltantes.push(Object.freeze({ itemId: question.id, motivos: Object.freeze(motivos) }));
+        return copy;
       });
-      requireValid(!applies || !pending.size, "Faltan preguntas por responder.");
+      if (applies) {
+        for (const itemId of pending.keys()) {
+          faltantes.push(Object.freeze({ itemId, motivos: Object.freeze(["respuesta"]) }));
+        }
+      }
       return Object.freeze({ ...group, respuestas: Object.freeze(respuestas) });
     });
     requireValid(!remaining.size, "Falta una sección del checklist.");
-    return Object.freeze({
-      plantilla: copyTemplate(template),
-      envio: Object.freeze({ referencia: ref, secciones: Object.freeze(secciones) }),
+    const completas = aplicables - faltantes.length;
+    const total = seccionesPendientes.length ? null : aplicables;
+    const progreso: ChecklistProgress = Object.freeze({
+      aplicables, respondidas, completas, total,
+      porcentajeRespondido: total ? Math.floor(100 * respondidas / total) : null,
+      porcentaje: total ? Math.floor(100 * completas / total) : null,
+      seccionesPendientes: Object.freeze(seccionesPendientes), reglasPendientes,
+      faltantes: Object.freeze(faltantes),
+      finalizable: !reglasPendientes && total !== null && total > 0 && !faltantes.length,
     });
+    return { template, progreso, envio: Object.freeze({ referencia: ref, secciones: Object.freeze(secciones) }) };
   }
 
-  return Object.freeze({ resolve, snapshot });
+  function progress(candidates: readonly ChecklistReference[], draft: ChecklistSubmission) {
+    return inspect(candidates, draft).progreso;
+  }
+
+  function changeApplicability(candidates: readonly ChecklistReference[], draft: ChecklistSubmission,
+    sectionId: string, state: Applicability) {
+    const { envio } = inspect(candidates, draft);
+    requireValid(envio.secciones.some(s => s.seccionId === sectionId), "Sección desconocida.");
+    const secciones = envio.secciones.map(group =>
+      group.seccionId !== sectionId || group.aplicabilidad === state ? group :
+        { ...group, aplicabilidad: state, respuestas: [] });
+    return inspect(candidates, { ...envio, secciones }).envio;
+  }
+
+  // Reemplazo íntegro. Nunca fusionar adjuntos o justificaciones de una opción anterior.
+  function replaceAnswer(candidates: readonly ChecklistReference[], draft: ChecklistSubmission,
+    sectionId: string, itemId: string, answer: ChecklistAnswer | null) {
+    const { template, envio } = inspect(candidates, draft);
+    const section = template.secciones.find(s => s.id === sectionId);
+    requireValid(section?.preguntas.some(q => q.id === itemId), "Referencia de pregunta incompatible.");
+    const secciones = envio.secciones.map(group => {
+      if (group.seccionId !== sectionId) return group;
+      requireValid(group.aplicabilidad === "aplica", "La sección no está activa.");
+      const respuestas = [...group.respuestas];
+      const index = respuestas.findIndex(a => a.itemId === itemId);
+      if (answer === null) {
+        if (index >= 0) respuestas.splice(index, 1);
+      } else {
+        requireValid(Object.getOwnPropertyDescriptor(answer, "itemId")?.value === itemId,
+          "La respuesta pertenece a otra pregunta.");
+        respuestas[index < 0 ? respuestas.length : index] = answer;
+      }
+      return { ...group, respuestas };
+    });
+    return inspect(candidates, { ...envio, secciones }).envio;
+  }
+
+  function snapshot(candidates: readonly ChecklistReference[], submission: ChecklistSubmission): ChecklistSnapshot {
+    const { template, envio, progreso } = inspect(candidates, submission);
+    requireValid(!progreso.reglasPendientes, "Requisitos de respuesta pendientes de definición.");
+    requireValid(!progreso.seccionesPendientes.length, "Aplicabilidad pendiente de confirmar.");
+    requireValid(progreso.finalizable, "Faltan respuestas o datos obligatorios.");
+    return Object.freeze({ plantilla: copyTemplate(template), envio });
+  }
+
+  return Object.freeze({ resolve, start, progress, changeApplicability, replaceAnswer, snapshot });
 }
 
-function copyAnswer(answer: ChecklistAnswer, question: ChecklistQuestion, options: readonly ChecklistOption[]) {
+function copyAnswer(answer: ChecklistAnswer, question: ChecklistQuestion, options: readonly ChecklistOption[],
+  missing: string[]): ChecklistAnswer {
   const option = options.find(o => o.condicion === answer.condicion);
   requireValid(option && answer.item === question.nombre && answer.criticidad === question.criticidad &&
     answer.cumple === option.cumple, "Respuesta incompatible con la pregunta o versión.");
+  const rule = question.requisitos?.find(r => r.condicion === answer.condicion);
+  requireValid(rule || !("justificacion" in answer || "complementos" in answer),
+    "Campos ajenos a la versión de la pregunta.");
+  requireValid(!rule || option.requiereMotivo === true || answer.motivoNoAplica === undefined,
+    "Motivo no configurado para la respuesta.");
+  requireValid(rule?.estado !== "prohibida", "Respuesta no admitida para esta pregunta.");
+  const confirmed = rule?.estado === "permitida" ? rule : undefined;
+  if (rule?.estado === "pendiente" || option.requiereObservacion === "pendiente" ||
+      option.requiereMotivo === "pendiente") missing.push("regla");
+
   requireValid(typeof answer.observacion === "string" &&
-    (!option.requiereObservacion || answer.observacion.trim()) &&
     (answer.motivoNoAplica === undefined || typeof answer.motivoNoAplica === "string") &&
-    (!option.requiereMotivo || answer.motivoNoAplica?.trim()), "Observación o justificación inválida.");
+    (answer.justificacion === undefined || (confirmed && typeof answer.justificacion === "string")),
+    "Observación o justificación inválida.");
+  if ((option.requiereObservacion === true || confirmed?.observacion) &&
+      !answer.observacion.trim()) missing.push("observacion");
+  if (option.requiereMotivo === true && !answer.motivoNoAplica?.trim()) missing.push("motivoNoAplica");
+  if (confirmed?.justificacion && !answer.justificacion?.trim()) missing.push("justificacion");
+
   requireValid(answer.foto === undefined || typeof answer.foto === "string", "Fotografía inválida.");
   if (answer.fotos !== undefined) {
     list(answer.fotos, true);
     answer.fotos.forEach(identifier);
-    return Object.freeze({ ...answer, fotos: Object.freeze([...answer.fotos]) });
   }
-  return Object.freeze({ ...answer });
+  if (confirmed?.fotografia && !answer.foto?.trim() && !answer.fotos?.length) missing.push("fotografia");
+
+  const fields = new Map(confirmed?.campos.map(field => [field.id, field.tipo]));
+  if (answer.complementos !== undefined) {
+    requireValid(confirmed, "Campos complementarios sin configuración.");
+    list(answer.complementos, true);
+  }
+  const values = answer.complementos?.map(field => {
+    record(field, ["id", "valor"]);
+    const type = fields.get(field.id);
+    requireValid(type, "Campo complementario desconocido o duplicado.");
+    fields.delete(field.id);
+    const value = field.valor;
+    requireValid(type === "texto" ? typeof value === "string" :
+      type === "numero" ? Number.isFinite(value) : typeof value === "boolean",
+      "Valor complementario incompatible.");
+    if (typeof value === "string" && !value.trim()) missing.push("campo:" + field.id);
+    return Object.freeze({ ...field });
+  });
+  for (const id of fields.keys()) missing.push("campo:" + id);
+  return Object.freeze({
+    ...answer,
+    ...(answer.fotos && { fotos: Object.freeze([...answer.fotos]) }),
+    ...(values && { complementos: Object.freeze(values) }),
+  });
 }
