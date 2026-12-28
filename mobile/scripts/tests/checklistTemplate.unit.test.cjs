@@ -41,7 +41,9 @@ test("El catálogo conserva los 13 identificadores, textos, orden, criticidad y 
   assert.equal(items.length, 13);
   assert.deepEqual(items, current.VEHICLE_CHECKLIST_ITEMS.map((q, i) => ({ ...q, numero: i + 1 })));
   assert.deepEqual(template.opciones.map(o => o.condicion), current.VEHICLE_CHECKLIST_CONDITIONS);
-  assert.throws(() => checklistCatalog.resolve([{ codigo: "R-PREV-05", version: "7" }]));
+  // La v.7 ya figura en el catálogo. La v.6 sigue sin estar registrada.
+  assert.throws(() => checklistCatalog.resolve([{ codigo: "R-PREV-05", version: "6" }]));
+  assert.throws(() => checklistCatalog.resolve([ref, { codigo: "R-PREV-05", version: "7" }]));
 });
 
 function provisional(row) {

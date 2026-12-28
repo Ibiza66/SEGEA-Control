@@ -1,14 +1,20 @@
 import type { ChecklistCriticality } from "./Inspection";
 
 export type ChecklistReference = Readonly<{ codigo: string; version: string }>;
+export type ChecklistSource = Readonly<{
+  archivo: string;
+  hoja: string;
+  fecha: string;
+  sha256: string;
+}>;
 export type Applicability = "aplica" | "no_aplica" | "pendiente";
 
 export type ChecklistOption = Readonly<{
   condicion: string;
   // Solo cuando la versión define expresamente esta correspondencia.
   cumple?: boolean | null;
-  requiereObservacion: boolean;
-  requiereMotivo: boolean;
+  requiereObservacion: boolean | "pendiente";
+  requiereMotivo: boolean | "pendiente";
 }>;
 
 export type ChecklistQuestion = Readonly<{
@@ -27,6 +33,7 @@ export type ChecklistSection = Readonly<{
 
 export type ChecklistTemplate = Readonly<{
   referencia: ChecklistReference;
+  fuente?: ChecklistSource;
   opciones: readonly ChecklistOption[];
   secciones: readonly ChecklistSection[];
 }>;

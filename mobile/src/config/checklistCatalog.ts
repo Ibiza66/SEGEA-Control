@@ -1,4 +1,5 @@
 import { createChecklistCatalog } from "../utils/checklistTemplate";
+import { createRPrev05V7 } from "./rPrev05V7";
 import {
   VEHICLE_CHECKLIST_CONDITIONS, VEHICLE_CHECKLIST_ITEMS, VEHICLE_CHECKLIST_VERSION,
 } from "./vehicleChecklist";
@@ -22,4 +23,4 @@ export const checklistCatalog = createChecklistCatalog([{
     aplicabilidad: "fija",
     preguntas: VEHICLE_CHECKLIST_ITEMS.map((item, index) => ({ ...item, numero: index + 1 })),
   }],
-}]);
+}, createRPrev05V7()]);

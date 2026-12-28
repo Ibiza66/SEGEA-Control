@@ -1,3 +1,4 @@
+import { isCivilDate } from "../services/technicalInspection.service";
 import type {
   Applicability, ChecklistAnswer, ChecklistOption, ChecklistQuestion, ChecklistReference,
   ChecklistSnapshot, ChecklistSubmission, ChecklistTemplate,
@@ -51,8 +52,16 @@ function unique<T>(seen: Set<T>, value: T) {
 }
 
 function copyTemplate(template: ChecklistTemplate): ChecklistTemplate {
-  record(template, ["referencia", "opciones", "secciones"]);
+  record(template, ["referencia", "fuente", "opciones", "secciones"]);
   const referencia = reference(template.referencia);
+  const source = template.fuente;
+  if (source !== undefined) {
+    record(source, ["archivo", "hoja", "fecha", "sha256"]);
+    identifier(source.archivo);
+    identifier(source.hoja);
+    requireValid(isCivilDate(source.fecha) && typeof source.sha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(source.sha256), "Procedencia de plantilla inválida.");
+  }
   list(template.opciones);
   list(template.secciones);
   const conditions = new Set<string>();
@@ -60,8 +69,8 @@ function copyTemplate(template: ChecklistTemplate): ChecklistTemplate {
     record(option, ["condicion", "cumple", "requiereObservacion", "requiereMotivo"]);
     identifier(option.condicion);
     unique(conditions, option.condicion);
-    requireValid(typeof option.requiereObservacion === "boolean" &&
-      typeof option.requiereMotivo === "boolean" &&
+    requireValid((typeof option.requiereObservacion === "boolean" || option.requiereObservacion === "pendiente") &&
+      (typeof option.requiereMotivo === "boolean" || option.requiereMotivo === "pendiente") &&
       (option.cumple === undefined || option.cumple === null || typeof option.cumple === "boolean"),
       "Opción de respuesta inválida.");
     return Object.freeze({ ...option });
@@ -92,7 +101,11 @@ function copyTemplate(template: ChecklistTemplate): ChecklistTemplate {
     });
     return Object.freeze({ ...section, preguntas: Object.freeze(preguntas) });
   });
-  return Object.freeze({ referencia, opciones: Object.freeze(opciones), secciones: Object.freeze(secciones) });
+  return Object.freeze({
+    referencia,
+    ...(source && { fuente: Object.freeze({ ...source }) }),
+    opciones: Object.freeze(opciones), secciones: Object.freeze(secciones),
+  });
 }
 
 // El catálogo no determina permisos, asignaciones ni precedencia entre faenas.
@@ -117,6 +130,9 @@ export function createChecklistCatalog(templates: readonly ChecklistTemplate[]) 
     record(submission, ["referencia", "secciones"]);
     const ref = reference(submission.referencia);
     requireValid(resolve([ref]) === template, "La versión del envío no coincide con la asignada.");
+    // Consultar el catálogo no habilita finalizar envíos con reglas sin definir.
+    requireValid(!template.opciones.some(option => option.requiereObservacion === "pendiente" ||
+      option.requiereMotivo === "pendiente"), "Requisitos de respuesta pendientes de definición.");
     list(submission.secciones);
     const remaining = new Map(template.secciones.map(section => [section.id, section]));
     const secciones = submission.secciones.map(group => {
