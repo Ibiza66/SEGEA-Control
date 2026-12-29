@@ -37,6 +37,34 @@ Las [reglas empresariales de SEGEA](Reglas-Empresariales-SEGEA.md) consolidan lo
 
 El tratamiento de documentación desconocida y las acciones posteriores a un rechazo humano siguen pendientes. Los formularios recibidos son antecedentes para evaluar el alcance futuro. Se mantienen los 13 puntos actuales.
 
+## Estado operacional calculado de vehículos
+
+**Requisito solicitado por Constanza, pendiente de implementación.** Calcular el estado operacional a partir de las inspecciones aplicables, la documentación vigente, el odómetro, el objetivo preventivo explícito, las intervenciones preventivas y correctivas y las demás evidencias autorizadas del mismo vehículo. La disponibilidad requiere información suficiente y coherente. El diagnóstico de flota no concede autorización de salida.
+
+Conservar por separado la situación administrativa y las acciones autorizadas de retiro de servicio y reincorporación, con responsable, motivo e historial. Un retiro debe seguir visible e impedir que el vehículo se ofrezca como disponible. La reincorporación exige recalcular la situación operacional. Conservar los valores manuales históricos sin convertirlos en pruebas de aptitud o de inicio de trabajos.
+
+### Auditoría del flujo actual en c761f2b
+
+- [VehicleForm](../mobile/src/components/vehicles/VehicleForm.tsx) inicializa el selector en Activo para altas y guarda el valor de [Vehicle.estado](../mobile/src/types/Vehicle.ts). La [tarjeta](../mobile/src/components/cards/VehicleCard.tsx), el listado, la ficha y la selección manual de Check-in presentan ese dato. El [motor F07](../mobile/src/services/operationalEvaluation.service.ts) evalúa condiciones de una inspección y todavía no ofrece un estado actual consolidado de flota.
+- [Maintenance](../mobile/src/types/Maintenance.ts) documenta trabajos realizados. La fecha de inicio del [coordinador de cierre](../mobile/src/services/maintenanceWorkflow.service.ts) corresponde al registro recuperable. El [servicio de tareas](../mobile/src/services/task.service.ts) registra el inicio de una tarea. Ninguna de esas fechas acredita por sí sola el inicio físico de una intervención aún abierta.
+- En el [listado vehicular](../mobile/app/vehicles/index.tsx) el botón administrativo de 65 × 65 se superpone a la esquina inferior derecha del contenido. El relleno inferior de 105 permite desplazar la última fila, pero las etiquetas intermedias cruzan la zona del botón. Se propone ubicar «Agregar vehículo» en el encabezado de la lista, fuera de las tarjetas, conservando permisos, acción y accesibilidad. Verificar durante todo el desplazamiento, con fuente ampliada, pantallas pequeñas, filtros y áreas seguras.
+
+### Estados candidatos para confirmar
+
+| Estado | Evidencia propuesta |
+|---|---|
+| Disponible | Requisitos aplicables acreditados, sin impedimentos y con habilitación administrativa. |
+| Por vencer | Proximidad según avisos ya aprobados. Mostrar causa y plazo sin crear umbrales ni inferir aptitud. |
+| En mantenimiento | Inicio efectivo acreditado de una intervención vigente. Programación, asignación o aviso por sí solos no bastan. |
+| No apto | Incumplimiento crítico vigente y verificable según las reglas confirmadas. No añadir rechazos por cualquier incidencia correctiva. |
+| Pendiente de verificación | Evidencia obligatoria ausente, ambigua, incompatible o insuficiente. Conservar visibles las causas críticas confirmadas. |
+
+### Propuesta y decisiones pendientes
+
+Separar la obtención autorizada de evidencias del cálculo. Devolver estado, motivos simultáneos, faltantes, referencias y momento de evaluación. Recalcular ante cambios relevantes y vencimientos sin alterar inspecciones históricas ni reemplazar su objetivo preventivo. Proyectar los motivos según los permisos del usuario. Para equipos, reutilizar el contrato de resultado y la presentación con fuentes y reglas propias.
+
+Confirmar con SEGEA qué inspección corresponde y por cuánto tiempo, quién acredita inicio, suspensión y fin de taller, qué correctivas afectan la disponibilidad y qué evidencia permite levantar una incidencia. Definir la presentación cuando coincidan retiro, intervención abierta, vencimientos, tolerancia o fallas críticas, así como el tratamiento de los estados manuales existentes. No activar decisiones operacionales hasta definirlas y validarlas.
+
 ## Desplazamiento automático del checklist
 
 **Requisito de experiencia de usuario aprobado por Constanza Alegría Ulloa.** Implementación pendiente junto con la ampliación del checklist.
