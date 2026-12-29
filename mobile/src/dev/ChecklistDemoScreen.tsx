@@ -1,0 +1,433 @@
+import { Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import * as ImagePicker from "expo-image-picker";
+import { Fragment, memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type Dispatch } from "react";
+import {
+  AccessibilityInfo, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform,
+  Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View,
+} from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import GradientBackground from "../components/layout/GradientBackground";
+import { Theme } from "../theme/theme";
+import type { Applicability, ChecklistAnswer, ChecklistQuestion } from "../types/ChecklistTemplate";
+import { applicabilityLabels, interact, options, sections, startDemo, type DemoAction } from "./checklistDemo";
+
+const { colors: c, typography: type, spacing } = Theme;
+type Icon = keyof typeof Ionicons.glyphMap;
+const tones = [
+  { icon: "checkmark-circle", ink: "#09613C", fill: "#DEF6EA" },
+  { icon: "close-circle", ink: "#AB202B", fill: "#FDE6E8" },
+  { icon: "remove-circle", ink: "#414B59", fill: "#E6EBF0" },
+  { icon: "alert-circle", ink: "#804300", fill: "#FFEDBE" },
+] as const;
+const reasons: Record<string, string> = {
+  respuesta: "Sin responder", observacion: "Observación", fotografia: "Fotografía",
+  justificacion: "Justificación", "campo:detalle": "Detalle",
+};
+
+function Button({ label, onPress, icon, primary, selected, context }: {
+  label: string; onPress: () => void; icon?: Icon; primary?: boolean; selected?: boolean; context?: string;
+}) {
+  const color = primary || selected ? c.surface : c.primaryDark;
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ selected }}
+      accessibilityLabel={context ? context + ", " + label : label}
+      onPress={onPress} style={({ pressed }) => [styles.button, (primary || selected) && styles.solid,
+        pressed && { opacity: 0.7 }]}>
+      {icon && <Ionicons accessible={false} name={icon} size={20} color={color} />}
+      <Text style={[styles.label, { color }]}>{label}</Text>
+      {selected && <Ionicons accessible={false} name="checkmark" size={18} color={color} />}
+    </Pressable>
+  );
+}
+
+export default function DemoEntry() {
+  const [open, setOpen] = useState(false);
+  if (!__DEV__) return null;
+  return (
+    <View style={{ marginTop: spacing.md }}>
+      <Button icon="flask-outline" label="Demo · Checklist vehicular" onPress={() => {
+        Keyboard.dismiss();
+        setOpen(true);
+      }} />
+      {open && <Demo close={() => setOpen(false)} />}
+    </View>
+  );
+}
+
+function Evidence({ answer, send }: { answer: ChecklistAnswer; send: Dispatch<DemoAction> }) {
+  const id = answer.itemId;
+  const photos = answer.fotos ?? [];
+  const busy = useRef(false);
+  const [error, setError] = useState("");
+  async function attach(camera: boolean) {
+    if (busy.current) return;
+    busy.current = true;
+    setError("");
+    try {
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        setError("Cámara sin permiso. Puedes elegir una imagen de la galería.");
+        return;
+      }
+      const pick = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+      const result = await pick({ mediaTypes: ["images"], quality: 0.65 });
+      if (result.canceled) return;
+      const uri = result.assets[0]?.uri;
+      if (!uri) throw new Error();
+      send({ type: "photos", id, original: answer, values: [...photos, uri] });
+    } catch {
+      setError("No se pudo obtener la imagen. Intenta nuevamente.");
+    } finally {
+      busy.current = false;
+    }
+  }
+  function field(key: "observacion" | "justificacion" | "detalle", label: string, value = "") {
+    return (
+      <View style={{ gap: 6 }}>
+        <Text style={styles.label}>{label}</Text>
+        <TextInput multiline style={styles.input} accessibilityLabel={answer.item + ", " + label}
+          value={value} placeholder="Escribe aquí" placeholderTextColor={c.textSecondary}
+          onChangeText={text => send({ type: "edit", id, field: key, value: text })} />
+      </View>
+    );
+  }
+  return (
+    <View style={styles.stack}>
+      {answer.condicion === options[2] && field("justificacion", "Justificación obligatoria", answer.justificacion)}
+      {answer.condicion === options[3] && field("detalle", "Detalle obligatorio", String(answer.complementos?.[0]?.valor ?? ""))}
+      {field("observacion", answer.condicion === options[1] ? "Observación obligatoria" : "Observación opcional", answer.observacion)}
+      <Text style={styles.label}>{answer.condicion === options[1] ? "Fotografía obligatoria" : "Fotografías opcionales"}</Text>
+      <View style={styles.wrap}>
+        <Button label="Cámara" icon="camera-outline" onPress={() => attach(true)} />
+        <Button label="Galería" icon="images-outline" onPress={() => attach(false)} />
+      </View>
+      {!!error && <Text accessibilityRole="alert" style={styles.warning}>{error}</Text>}
+      {photos.map((uri, i) => (
+        <View key={i} style={styles.row}>
+          <Image accessible accessibilityLabel={"Foto " + (i + 1)} source={{ uri }} style={styles.photo} />
+          <Button label={"Quitar foto " + (i + 1)} icon="trash-outline"
+            onPress={() => send({ type: "photos", id, original: answer, values: photos.filter((_, n) => n !== i) })} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+type CardProps = {
+  question: ChecklistQuestion; answer?: ChecklistAnswer; gap: string; send: Dispatch<DemoAction>;
+  review: boolean; optionWidth: number;
+};
+
+function ReviewRow({ question, answer, gap, send }: CardProps) {
+  const tone = answer && tones[options.indexOf(answer.condicion)];
+  const number = (question.id.startsWith("especial.") ? "E" : "G") + String(question.numero).padStart(2, "0");
+  const status = !answer ? "Sin responder" : gap ? "Incompleta · Falta " + gap : "Completa";
+  const note = [answer?.justificacion, answer?.complementos?.[0]?.valor, answer?.observacion].filter(Boolean).join(" · ");
+  const images = answer?.fotos ?? [];
+  return (
+    <Pressable accessibilityRole="button" accessibilityHint="Abre esta pregunta en el formulario"
+      accessibilityLabel={[number, question.nombre, answer?.condicion, status, note, images.length + " fotos",
+        answer ? "Editar" : "Responder"].filter(Boolean).join(", ")}
+      style={({ pressed }) => [styles.reviewRow, pressed && { backgroundColor: c.primaryLight }]}
+      onPress={() => send({ type: "go", id: question.id })}>
+      <Text style={styles.code}>{number}</Text>
+      <View style={styles.flex}>
+        <Text style={styles.label}>{question.nombre}</Text>
+        {tone && <View style={styles.inline}>
+          <Ionicons name={tone.icon} size={16} color={tone.ink} />
+          <Text style={[styles.small, styles.flex, { color: tone.ink, fontWeight: "600" }]}>{answer?.condicion}</Text>
+        </View>}
+        <Text style={answer && gap ? styles.warning : styles.small}>{status}</Text>
+        {!!note && <Text style={styles.small}>{note}</Text>}
+        {!!images.length && <View style={styles.thumbs}>{images.map((uri, i) =>
+          <Image key={i} source={{ uri }} style={styles.thumb} />)}</View>}
+      </View>
+      <Ionicons name="create-outline" size={21} color={c.primary} />
+    </Pressable>
+  );
+}
+
+const Question = memo(function Question(props: CardProps) {
+  const { question, answer, gap, send, review, optionWidth } = props;
+  const { id, nombre, numero } = question;
+  const [expanded, setExpanded] = useState(false);
+  if (review) return <ReviewRow {...props} />;
+  const details = answer && (expanded || answer.condicion !== options[0] || !!answer.observacion || !!answer.fotos?.length);
+  function choose(option: string) {
+    if (answer?.condicion === option) return;
+    const apply = () => {
+      Keyboard.dismiss();
+      setExpanded(false);
+      send({ type: "answer", id, option });
+      if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    };
+    if (answer && (answer.observacion || answer.fotos?.length || answer.justificacion || answer.complementos?.length)) {
+      Alert.alert("¿Cambiar respuesta?", "Se quitarán los datos y las fotos de esta respuesta de prueba.", [
+        { text: "Cancelar", style: "cancel" }, { text: "Cambiar", onPress: apply },
+      ]);
+    } else apply();
+  }
+  return (
+    <View style={styles.card}>
+      <View style={styles.row}>
+        <Text style={styles.number}>{String(numero).padStart(2, "0")}</Text>
+        <Text accessibilityRole="header" style={[styles.title, styles.flex]}>{nombre}</Text>
+        {!gap && <Ionicons name="checkmark-done" size={22} color={c.primary} accessibilityLabel="Comprobación completa" />}
+      </View>
+      <View style={styles.wrap}>
+        {options.map((label, i) => {
+          const selected = answer?.condicion === label;
+          const tone = tones[i];
+          const color = selected ? tone.ink : c.primaryDark;
+          return (
+            <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }}
+              accessibilityLabel={nombre + ", " + label} onPress={() => choose(label)}
+              style={({ pressed }) => [styles.option, { flexBasis: optionWidth },
+                selected && { borderColor: tone.ink, backgroundColor: tone.fill }, pressed && { opacity: 0.7 }]}>
+              <Ionicons name={selected ? tone.icon : "ellipse-outline"} size={19} color={color} />
+              <Text android_hyphenationFrequency="none" style={[styles.optionLabel, { color }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {answer && (details ? (
+        <>
+          <Evidence key={answer.condicion} answer={answer} send={send} />
+          {gap ? <Text accessibilityLiveRegion="polite" style={styles.warning}>Falta · {gap}</Text> :
+            <Button primary label="Continuar" onPress={() => { Keyboard.dismiss(); send({ type: "next", id }); }} />}
+        </>
+      ) : <Button label="Añadir nota o foto" icon="attach-outline" onPress={() => setExpanded(true)} />)}
+    </View>
+  );
+});
+
+function Demo({ close }: { close: () => void }) {
+  const [state, send] = useReducer(interact, undefined, startDemo);
+  const { progress, special, review, counts } = state;
+  const [auto, setAuto] = useState(true);
+  const [reader, setReader] = useState(false);
+  const [reduce, setReduce] = useState(false);
+  const { fontScale } = useWindowDimensions();
+  // Ancho mínimo por columna para «Implementar», el icono y los márgenes.
+  // El contenedor decide si caben dos columnas según el espacio real.
+  const optionWidth = Math.ceil(44 + 106 * Math.max(1, fontScale));
+  const scroll = useRef<ScrollView>(null);
+  const offsets = useRef(new Map<string, number>());
+  const pending = useRef<string | null>(null);
+  const first = state.active.find(q => state.gaps.has(q.id));
+  const destination = first?.id ?? (special === "pendiente" ? "especial" : "fin");
+
+  useEffect(() => {
+    void AccessibilityInfo.isScreenReaderEnabled().then(setReader);
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduce);
+    const a = AccessibilityInfo.addEventListener("screenReaderChanged", setReader);
+    const b = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduce);
+    return () => { a.remove(); b.remove(); };
+  }, []);
+
+  const target = state.target;
+  const lastTarget = useRef<typeof target>(null);
+  const interrupted = useRef(false);
+  useLayoutEffect(() => {
+    offsets.current.clear();
+  }, [review]);
+  useEffect(() => {
+    if (!target || lastTarget.current === target) return;
+    if (target.automatic && (!auto || reader)) {
+      lastTarget.current = target;
+      return;
+    }
+    interrupted.current = false;
+    const timer = setTimeout(() => {
+      lastTarget.current = target;
+      if (interrupted.current) return;
+      const y = offsets.current.get(target.id);
+      if (y === undefined) pending.current = target.id;
+      else scroll.current?.scrollTo({ y: Math.max(0, y - 8), animated: !reduce });
+    }, target.automatic ? 240 : 40);
+    return () => { clearTimeout(timer); pending.current = null; };
+  }, [target, auto, reader, reduce]);
+
+  function locate(id: string, y: number) {
+    offsets.current.set(id, y);
+    if (pending.current === id) {
+      pending.current = null;
+      scroll.current?.scrollTo({ y: Math.max(0, y - 8), animated: !reduce });
+    }
+  }
+  function exit() {
+    if (review) send({ type: "go", id: "inicio" });
+    else Alert.alert("¿Salir de la demo?", "Se descartarán las respuestas y los adjuntos de prueba.", [
+      { text: "Volver", style: "cancel" }, { text: "Salir", onPress: close },
+    ]);
+  }
+  function change(value: Applicability) {
+    if (value === special) return;
+    const apply = () => send({ type: "special", value });
+    if (state.draft.secciones.some(group => group.seccionId === "especial" && group.respuestas.length)) {
+      Alert.alert("¿Cambiar aplicabilidad?", "Se quitarán las respuestas y fotos de equipamiento especial.", [
+        { text: "Cancelar", style: "cancel" }, { text: "Cambiar", onPress: apply },
+      ]);
+    } else apply();
+  }
+  const summary = progress.respondidas + " respondidas · " + progress.completas + "/" + progress.aplicables + " completas";
+  return (
+    <Modal visible animationType="fade" onRequestClose={exit} statusBarTranslucent navigationBarTranslucent>
+      <SafeAreaProvider>
+        <GradientBackground>
+          <SafeAreaView style={styles.flex}>
+            <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+              <View style={styles.header}>
+                <View style={styles.inline}>
+                  <Text accessibilityRole="header" style={[styles.flex, styles.kicker]}>
+                    {review ? "DEMO · Revisión final" : "DEMO · R-PREV-05 v.7"}
+                  </Text>
+                  {!review && <Pressable accessibilityRole="button" accessibilityLabel="Abrir revisión final"
+                    style={styles.reviewButton} onPress={() => { Keyboard.dismiss(); send({ type: "review" }); }}>
+                    <Ionicons name="eye-outline" size={20} color={c.primaryDark} />
+                    <Text style={styles.action}>Revisar</Text>
+                  </Pressable>}
+                  <Pressable accessibilityRole="button" accessibilityLabel={review ? "Volver al formulario" : "Salir de la demo"}
+                    style={styles.quick} onPress={exit}>
+                    <Ionicons name={review ? "arrow-back" : "close"} size={25} color={c.primaryDark} />
+                  </Pressable>
+                </View>
+                <Text style={styles.small}>{summary}</Text>
+                <View style={styles.track} accessibilityRole="progressbar" accessible accessibilityLabel="Progreso de prueba"
+                  accessibilityValue={{ text: summary }}>
+                  <View style={[styles.fill, { width: `${100 * progress.completas / progress.aplicables}%` }]} />
+                </View>
+              </View>
+              <ScrollView key={review ? "review" : "form"} ref={scroll} contentContainerStyle={[styles.content, review && { gap: 0 }]}
+                onTouchStart={() => { interrupted.current = true; pending.current = null; }}
+                keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+                <View style={styles.intro} onLayout={e => locate("inicio", e.nativeEvent.layout.y)}>
+                  {review ? <>
+                    <View style={styles.stats}>
+                      {([
+                        ["Completas", counts.completas, "#E0F3E8", "#166534"],
+                        ["Incompletas", counts.incompletas, "#FFF1CD", "#92400E"],
+                        ["Sin responder", counts.sinRespuesta, "#E9EDF2", "#475569"],
+                      ] as const).map(([name, value, backgroundColor, color]) => (
+                        <View key={name} accessible accessibilityLabel={name + ", " + value}
+                          style={[styles.stat, { flexBasis: 90 * fontScale, backgroundColor }]}>
+                          <Text style={[styles.statValue, { color }]}>{value}</Text>
+                          <Text style={[styles.statLabel, { color }]}>{name}</Text>
+                        </View>
+                      ))}
+                    </View>
+                    <Text style={styles.small}>Toca una fila para editarla. Sin envío ni autorización de salida.</Text>
+                  </> : <>
+                    <Text style={styles.small}>Datos ficticios y requisitos simulados. Sin envío ni autorización de salida.</Text>
+                    <View style={styles.row}>
+                      <Text style={[styles.label, styles.flex]}>{reader ? "Avance manual con lector de pantalla" : "Avance automático"}</Text>
+                      <Switch accessibilityLabel="Avance automático" value={auto && !reader} disabled={reader} onValueChange={setAuto} />
+                    </View>
+                  </>}
+                  <View style={styles.wrap}>
+                    <Button label={"Especial · " + applicabilityLabels[special]}
+                      onPress={() => send({ type: "go", id: "especial" })} />
+                    {(first || special === "pendiente") && <Button label="Primera pendiente"
+                      onPress={() => send({ type: "go", id: destination })} />}
+                  </View>
+                </View>
+                {sections.map(section => (
+                  <Fragment key={section.id}>
+                    <Text accessibilityRole="header" style={styles.section} onLayout={e => locate(section.id, e.nativeEvent.layout.y)}>
+                      {section.nombre} · {section.preguntas.length}
+                    </Text>
+                    {section.id === "especial" && <View style={styles.card}>
+                      <Text style={styles.label}>¿Aplica esta sección en la prueba?</Text>
+                      {review ? <Button label={applicabilityLabels[special] + " · Cambiar"} onPress={() => send({ type: "go", id: "especial" })} /> :
+                        (Object.keys(applicabilityLabels) as Applicability[]).map(key =>
+                          <Button key={key} label={applicabilityLabels[key]} selected={special === key} onPress={() => change(key)} />)}
+                    </View>}
+                    {(section.id !== "especial" || special === "aplica") && section.preguntas.map(q => (
+                      <View key={q.id} onLayout={e => locate(q.id, e.nativeEvent.layout.y)}>
+                        <Question question={q} optionWidth={optionWidth} review={review}
+                          gap={state.gaps.get(q.id)?.map(reason => reasons[reason]).join(" · ") ?? ""}
+                          answer={state.answers.get(q.id)} send={send} />
+                      </View>
+                    ))}
+                  </Fragment>
+                ))}
+                <View style={[styles.card, review && { marginTop: 10 }]} onLayout={e => locate("fin", e.nativeEvent.layout.y)}>
+                  <Text style={styles.title}>{progress.finalizable ? "Prueba completa" : "Prueba incompleta"}</Text>
+                  <Text style={styles.body}>{summary}. Especial · {applicabilityLabels[special]}.</Text>
+                  {!progress.finalizable && <Button label="Ir a la primera pendiente" onPress={() => send({ type: "go", id: destination })} />}
+                  <Button primary label={review ? "Volver al formulario" : "Revisión final"}
+                    onPress={() => send(review ? { type: "go", id: "inicio" } : { type: "review" })} />
+                </View>
+              </ScrollView>
+            </KeyboardAvoidingView>
+          </SafeAreaView>
+        </GradientBackground>
+      </SafeAreaProvider>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  quick: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  reviewButton: {
+    flexDirection: "row", alignItems: "center", gap: 4, minHeight: 48, paddingHorizontal: 8,
+    borderRadius: 10, backgroundColor: c.primaryLight, maxWidth: "48%",
+  },
+  action: { color: c.primaryDark, fontWeight: "700", fontSize: type.bodySmall, flexShrink: 1 },
+  header: {
+    backgroundColor: c.surface, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 7, gap: 4,
+    borderBottomColor: c.border, borderBottomWidth: 1,
+  },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  inline: { flexDirection: "row", alignItems: "center", gap: 5 },
+  stack: { gap: 10 },
+  wrap: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 6 },
+  content: { gap: 10, padding: 10, paddingBottom: spacing.xl },
+  intro: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12, gap: 4, backgroundColor: c.surface },
+  stats: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
+  stat: { flexGrow: 1, maxWidth: "100%", alignItems: "center", justifyContent: "center", paddingVertical: 3, borderRadius: 8 },
+  statValue: { fontSize: type.body, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  statLabel: { fontSize: type.caption, fontWeight: "600", textAlign: "center" },
+  section: { fontSize: type.bodySmall, fontWeight: "700", color: c.primaryDark, paddingVertical: 8 },
+  reviewRow: {
+    backgroundColor: c.surface, flexDirection: "row", gap: 8, alignItems: "center", minHeight: 48,
+    paddingHorizontal: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: c.border,
+  },
+  code: { color: c.primaryDark, fontWeight: "700", fontSize: type.caption, fontVariant: ["tabular-nums"] },
+  thumbs: { flexDirection: "row", gap: 4, flexWrap: "wrap", marginTop: 4 },
+  thumb: { width: 38, height: 38, borderRadius: 6 },
+  card: {
+    backgroundColor: c.surface, borderRadius: 12, padding: 10, gap: 8,
+    borderWidth: 1, borderColor: "#D6E4ED",
+  },
+  track: { backgroundColor: c.divider, height: 6, borderRadius: 4, overflow: "hidden" },
+  fill: { backgroundColor: c.secondary, height: 6, borderRadius: 4 },
+  number: {
+    fontSize: type.body, fontWeight: "700", color: c.primaryDark, backgroundColor: c.primaryLight,
+    padding: 6, borderRadius: 8, fontVariant: ["tabular-nums"],
+  },
+  kicker: { fontSize: type.caption, fontWeight: "700", color: c.primary, letterSpacing: 0.7 },
+  title: { color: c.text, fontSize: 18, fontWeight: "700" },
+  label: { color: c.text, fontSize: type.body, fontWeight: "600", flexShrink: 1 },
+  small: { color: "#465A6B", fontSize: type.bodySmall },
+  body: { color: c.text, fontSize: type.body },
+  option: {
+    flexGrow: 1, minHeight: 48, maxWidth: "100%", flexDirection: "row", alignItems: "center",
+    paddingHorizontal: 7, paddingVertical: 5, gap: 5, borderRadius: 10,
+    backgroundColor: c.surface, borderColor: "#BDD3E3", borderWidth: 1,
+  },
+  optionLabel: { flex: 1, fontSize: 15, fontWeight: "600" },
+  button: {
+    minHeight: 48, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 10, flexGrow: 1, maxWidth: "100%",
+    borderWidth: 1, borderColor: "#BDD3E3", backgroundColor: c.surface, gap: 6,
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+  },
+  solid: { backgroundColor: c.primary, borderColor: c.primary },
+  photo: { width: 76, height: 76, borderRadius: 10 },
+  warning: { color: "#92400E", fontWeight: "600", fontSize: type.bodySmall },
+  input: {
+    textAlignVertical: "top", color: c.text, fontSize: type.body, minHeight: 70, padding: 12,
+    borderWidth: 1, borderColor: "#9AB2C4", borderRadius: 10, backgroundColor: c.background,
+  },
+});

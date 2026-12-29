@@ -21,6 +21,12 @@ import GradientBackground from "../src/components/layout/GradientBackground";
 import { Theme } from "../src/theme/theme";
 import { login } from "../src/services/auth.service";
 
+// Sin ruta pública ni importación del catálogo de prueba en producción.
+const DemoEntry = __DEV__
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  ? (require("../src/dev/ChecklistDemoScreen") as typeof import("../src/dev/ChecklistDemoScreen")).default
+  : null;
+
 export default function Login() {
   const insets = useSafeAreaInsets();
 
@@ -162,6 +168,7 @@ export default function Login() {
                   onPress={iniciarSesion}
                 />
               </View>
+              {__DEV__ && DemoEntry && !loading && <DemoEntry />}
             </View>
           </ScrollView>
         </TouchableWithoutFeedback>
