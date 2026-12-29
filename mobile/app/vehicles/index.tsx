@@ -140,7 +140,19 @@ export default function VehiclesScreen() {
           },
         ]}
       >
-        <Text style={styles.title}>Vehículos</Text>
+        <View style={styles.header}>
+          <Text accessibilityRole="header" style={styles.title}>Vehículos</Text>
+          {canManageVehicles && !loading && !loadError && (
+            <Pressable
+              style={({ pressed }) => [styles.addButton, pressed && styles.addPressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Agregar vehículo"
+              onPress={agregarVehiculo}
+            >
+              <Ionicons name="add" size={26} color={Theme.colors.primary} accessible={false} />
+            </Pressable>
+          )}
+        </View>
 
         <AppInput
           label="Buscar"
@@ -150,9 +162,9 @@ export default function VehiclesScreen() {
         />
 
         <ScrollView
-          style={styles.scroll}
+          style={[styles.scroll, canManageVehicles && styles.filteredScroll]}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, !canManageVehicles && styles.unfilteredList]}
           keyboardShouldPersistTaps="handled"
         >
           {loading ? (
@@ -176,19 +188,31 @@ export default function VehiclesScreen() {
               {canManageVehicles && (
                 <Pressable
                   accessibilityRole="checkbox"
+                  accessibilityLabel={`Solo pendientes de regularización preventiva (${pending.length} de ${fleet.length})`}
                   accessibilityState={{ checked: pendingOnly }}
                   onPress={() => setPendingOnly(value => !value)}
-                  style={styles.filter}
+                  style={({ pressed }) => [
+                    styles.filter,
+                    pendingOnly && styles.filterActive,
+                    pressed && styles.filterPressed,
+                  ]}
                 >
-                  <Ionicons name={pendingOnly ? "checkbox" : "square-outline"} size={22} color={Theme.colors.primary} />
-                  <Text style={styles.filterText}>Solo pendientes de regularización preventiva ({pending.length} de {fleet.length})</Text>
+                  <Ionicons
+                    name={pendingOnly ? "checkmark-circle" : "filter-outline"}
+                    size={20}
+                    color={Theme.colors.primary}
+                    accessible={false}
+                  />
+                  <Text style={styles.filterText}>Pendientes de regularización</Text>
+                  <Text style={[styles.count, pendingOnly && styles.countActive]}>
+                    {pending.length} de {fleet.length}
+                  </Text>
                 </Pressable>
               )}
               {filteredVehicles.map(({ vehicle, plan }) => (
                 <VehicleCard
-                  preventiveSummary={plan && (plan.estado === "Sin configurar"
-                    ? `Programación ${plan.cobertura.toLowerCase()} · ${plan.mensaje}`
-                    : `Programación válida · ${plan.mensaje}`)}
+                  variant="fleet"
+                  plan={plan}
                   key={vehicle.id}
                   patente={vehicle.patente}
                   marca={vehicle.marca}
@@ -217,48 +241,77 @@ export default function VehiclesScreen() {
           )}
         </ScrollView>
 
-        {canManageVehicles && !loading && !loadError && (
-          <Pressable
-            style={styles.fab}
-            accessibilityRole="button"
-            accessibilityLabel="Agregar vehículo"
-            onPress={agregarVehiculo}
-          >
-            <Ionicons
-              name="add"
-              size={34}
-              color="white"
-            />
-          </Pressable>
-        )}
       </View>
     </GradientBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  filter: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 12 },
-  filterText: { flex: 1, color: Theme.colors.text, fontWeight: "600" },
+  filter: {
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.sm,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: Theme.spacing.sm,
+    marginBottom: 12,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: "#91BFDF",
+  },
+  filterActive: { backgroundColor: "#C6E1F3", borderColor: Theme.colors.primary },
+  filterPressed: { opacity: 0.8 },
+  filterText: {
+    flexShrink: 1,
+    color: Theme.colors.primary,
+    fontSize: Theme.typography.bodySmall,
+    fontWeight: "600",
+  },
+  count: {
+    backgroundColor: "#DCECF8",
+    color: Theme.colors.primary,
+    borderRadius: Theme.radius.full,
+    overflow: "hidden",
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: 3,
+    fontWeight: "700",
+    fontSize: Theme.typography.caption,
+  },
+  countActive: { backgroundColor: Theme.colors.surface },
   container: {
     flex: 1,
     backgroundColor: "transparent",
     paddingHorizontal: Theme.spacing.lg,
   },
 
+  header: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Theme.spacing.sm,
+    marginBottom: Theme.spacing.md,
+  },
+
   title: {
-    fontSize: 30,
+    fontSize: Theme.typography.screenTitle,
     fontWeight: "700",
     color: Theme.colors.text,
-    marginBottom: Theme.spacing.lg,
   },
 
   scroll: {
     flex: 1,
   },
 
+  // AppInput ya aporta 20 unidades bajo el buscador. Dejar 12 antes del filtro.
+  filteredScroll: { marginTop: -Theme.spacing.sm },
+  unfilteredList: { paddingTop: Theme.spacing.md },
   list: {
-    paddingTop: Theme.spacing.md,
-    paddingBottom: 105,
+    paddingBottom: Theme.spacing.md,
+    paddingHorizontal: Theme.spacing.xs,
   },
 
   loadingContainer: {
@@ -281,16 +334,17 @@ const styles = StyleSheet.create({
     marginTop: Theme.spacing.xxl,
   },
 
-  fab: {
-    position: "absolute",
-    bottom: 24,
-    right: Theme.spacing.lg,
-    width: 65,
-    height: 65,
-    borderRadius: 35,
-    backgroundColor: Theme.colors.primary,
+  addButton: {
+    width: 48,
+    height: 48,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: "#91BFDF",
+    backgroundColor: "#C6E1F3",
     justifyContent: "center",
     alignItems: "center",
-    elevation: 6,
+  },
+  addPressed: {
+    opacity: 0.75,
   },
 });

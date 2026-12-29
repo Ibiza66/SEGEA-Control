@@ -8,6 +8,34 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## Vehículos · Listado y filtro aprobados
+
+**Android físico.** Constanza confirmó la revisión visual satisfactoria de Vehículos, incluido el funcionamiento del nuevo filtro de regularización preventiva, el buscador, la navegación y los botones. Esta validación amplía la primera comprobación de navegación y botones de Inicio y Vehículos. No implica una prueba exhaustiva de combinaciones de filtros, permisos o accesibilidad.
+
+**Presentación.** El [listado](mobile/app/vehicles/index.tsx) reserva el botón «+» del encabezado y el filtro preventivo a la administración. El filtro alterna al pulsar toda su superficie, conserva el conteo sobre la flota y se combina con la búsqueda. La [tarjeta](mobile/src/components/cards/VehicleCard.tsx) conserva foto, patente, año, kilometraje y estado manual. El aviso «Preventiva» presenta el mensaje del servicio para usuarios autorizados. Se conserva la tarjeta anterior en Check-in.
+
+**Pruebas automatizadas.** Pasaron las [ocho pruebas de tarjetas](mobile/scripts/tests/vehicleCard.unit.test.cjs). Las comprobaciones adicionales en memoria cubrieron roles, pérdida de sesión antes del alta, búsqueda y alternancia del filtro con contador. La regresión final conjunta de Inicio y Vehículos aprobó 1.116 casos distintos por zona en America/Santiago, UTC y Asia/Tokyo, 3.348 ejecuciones satisfactorias. TypeScript, ESLint de archivos intervenidos y git diff --check sin errores. ESLint general sin errores y con nueve advertencias preexistentes fuera de los cambios.
+
+**Continuación.** M5.7.6.6.7.4 y F07 integral siguen abiertas. Retomar el contrato versionado de correspondencias operacionales del séptimo bloque tras la corrección de D01 en `c761f2b`. Siguen pendientes los [estados operacionales automáticos](docs/01-Requisitos.md) documentados en `2f7d1c1`. No se activaron la plantilla empresarial ni la autorización operacional.
+
+### Referencia visual aprobada para futuros módulos
+
+Reutilizar el [tema móvil](mobile/src/theme/theme.ts) y los componentes existentes. Estos colores orientan la presentación y no definen reglas de negocio.
+
+| Uso | Colores |
+|---|---|
+| Identificadores, acciones y flechas | Azul corporativo `#005A9C` y azul secundario `#287DB5` para iconos auxiliares |
+| Etiqueta de rol, botón de alta y filtro activo | Celeste `#C6E1F3` con azul corporativo. Borde suave `#91BFDF` en alta y filtro inactivo, azul corporativo al activar el filtro |
+| Tarjetas y datos secundarios | Blanco `#FFFFFF`, celeste `#DCECF8` y fondo de odómetro `#F0F5FA` |
+| Texto y jerarquía | Texto destacado `#203447` y secundario `#475569` |
+| Preventiva al día y próxima | Verde `#E0F3E8` con `#166534` y ámbar `#FFF1CD` con `#92400E` |
+| Preventiva requerida o vencida y sin configurar | Rojo `#FDE4E4` con `#991B1B` y gris `#E9EDF2` con `#475569`, respectivamente |
+
+- Conservar el degradado, el logo original centrado en Inicio y la jerarquía de saludo, nombre, rol y fecha. Permitir saltos de línea y escalado de fuente.
+- Usar tarjetas de radio 16, espaciado interior de referencia de 16 y sombras suaves. El listado usa elevación 3 en Android y sombra de opacidad 0,1 en iOS. Las miniaturas de 80 × 80 conservan el archivo original.
+- Situar las acciones de alta fuera de las tarjetas. El botón «+» mide 48 × 48, con radio 12, icono de 26 y nombre accesible «Agregar vehículo». Mantener los controles visibles solo para roles autorizados.
+- Combinar texto, iconos y color. En filtros, exponer el significado completo, el contador y el estado marcado a los lectores de pantalla. Diferenciar estado administrativo, aviso preventivo y aptitud operacional. Un indicador verde de mantención no autoriza la salida.
+
 ## Inicio · Encabezado y acceso a inspecciones aprobados
 
 **Android físico.** Constanza confirmó la revisión visual satisfactoria de Inicio y el funcionamiento de la navegación y los botones. No se atribuyen pruebas específicas de TalkBack, escalado de fuente o todos los perfiles y tamaños de pantalla.
