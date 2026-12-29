@@ -8,6 +8,14 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## Inicio · Encabezado y acceso a inspecciones aprobados
+
+**Android físico.** Constanza confirmó la revisión visual satisfactoria de Inicio y el funcionamiento de la navegación y los botones. No se atribuyen pruebas específicas de TalkBack, escalado de fuente o todos los perfiles y tamaños de pantalla.
+
+**Presentación.** El [encabezado](mobile/src/components/common/home/HomeHeader.tsx) conserva el logo centrado, separa el saludo del nombre del perfil y omite el nombre si coincide con el rol. El saludo usa iconos de 20 unidades. La etiqueta del rol y la fecha en español de Chile comparten fila cuando caben. La [acción principal](mobile/src/components/common/home/PrimaryActionCard.tsx) compacta «Consultar inspecciones» para administrador y supervisor con «Estado e historial». Se conservan las acciones de trabajador e inspector, los permisos y los contadores.
+
+**Pruebas automatizadas.** Pasaron las [siete pruebas de Inicio](mobile/scripts/tests/homePresentation.unit.test.cjs) en America/Santiago, UTC y Asia/Tokyo. Cubren el logo, el nombre, el saludo, la fecha recibida y las acciones de los cuatro roles.
+
 ## F07 · Séptimo bloque desde c2e3f7e · Integridad del objetivo preventivo
 
 Primera intervención aprobada técnicamente tras la revisión de D01. F07 y M5.7.6.6.7.4 siguen abiertas. La matriz preliminar está aprobada, con interpretaciones empresariales pendientes. No se inició el contrato de correspondencias ni se activó la plantilla empresarial.

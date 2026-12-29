@@ -168,7 +168,7 @@ export default function HomeScreen() {
       >
         <HomeHeader
           greeting={greeting}
-          name={user?.nombre ?? "Usuario"}
+          name={user?.nombre}
           position={
             user ? roleNames[user.rol] : ""
           }

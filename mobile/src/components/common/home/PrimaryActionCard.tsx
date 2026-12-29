@@ -24,6 +24,7 @@ export default function PrimaryActionCard({
 
   const isWorker = role === "trabajador";
   const isInspector = role === "inspector";
+  const isConsultation = role === "administrador" || role === "supervisor";
 
   const title = isWorker
     ? "Realizar check-in"
@@ -35,7 +36,7 @@ export default function PrimaryActionCard({
     ? "Registra el checklist de un vehículo o equipo para su revisión."
     : isInspector
       ? "Revisa los checklists y determina su aprobación o rechazo."
-      : "Consulta el estado y el historial de las inspecciones.";
+      : "Estado e historial";
 
   const iconName: keyof typeof Ionicons.glyphMap =
     isWorker
@@ -63,21 +64,21 @@ export default function PrimaryActionCard({
 
   return (
     <Pressable
-      style={styles.container}
+      style={[styles.container, isConsultation && styles.compact]}
       onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel={title}
     >
-      <View style={styles.iconContainer}>
+      <View style={[styles.iconContainer, isConsultation && styles.compactIcon]}>
         <Ionicons
           name={iconName}
-          size={34}
+          size={isConsultation ? 26 : 34}
           color={Theme.colors.primary}
         />
       </View>
 
       <View style={styles.content}>
-        <Text style={styles.title}>
+        <Text style={[styles.title, isConsultation && styles.compactTitle]}>
           {title}
         </Text>
 
@@ -110,6 +111,26 @@ const styles = StyleSheet.create({
     marginBottom: Theme.spacing.lg,
 
     ...Theme.shadows.md,
+  },
+
+  compact: {
+    paddingVertical: 12,
+    paddingHorizontal: Theme.spacing.md,
+    marginBottom: Theme.spacing.md,
+    ...Theme.shadows.sm,
+  },
+
+  compactIcon: {
+    width: 44,
+    height: 44,
+    marginRight: 10,
+    backgroundColor: "#DCECF8",
+  },
+
+  compactTitle: {
+    fontSize: 17,
+    color: "#203447",
+    marginBottom: 2,
   },
 
   iconContainer: {

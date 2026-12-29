@@ -1,12 +1,19 @@
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Image, StyleSheet, Text, View } from "react-native";
 import { Theme } from "@/src/theme/theme";
 
 type Props = {
-  greeting: string;
-  name: string;
+  greeting: keyof typeof greetingIcons;
+  name?: string;
   position: string;
   today: string;
 };
+
+const greetingIcons = {
+  "Buenos días": { name: "weather-sunset-up", color: "#D98B55" },
+  "Buenas tardes": { name: "weather-sunny", color: "#D9A332" },
+  "Buenas noches": { name: "weather-night", color: "#7488B8" },
+} as const;
 
 export default function HomeHeader({
   greeting,
@@ -14,25 +21,29 @@ export default function HomeHeader({
   position,
   today,
 }: Props) {
+  const personalName = name?.trim();
+  const showName = personalName &&
+    personalName.toLocaleLowerCase("es-CL") !== position.trim().toLocaleLowerCase("es-CL");
+
   return (
     <View>
       <Image
         source={require("@/assets/logo/logo-segea.png")}
+        accessibilityLabel="SEGEA"
         style={styles.logo}
         resizeMode="contain"
       />
 
-      <Text style={styles.welcome}>
-        {greeting}, {name} 👋
-      </Text>
+      <View style={styles.greetingRow}>
+        <Text style={styles.greeting}>{greeting}</Text>
+        <MaterialCommunityIcons {...greetingIcons[greeting]} size={20} accessible={false} />
+      </View>
+      {showName ? <Text style={styles.name}>{personalName}</Text> : null}
 
-      <Text style={styles.subtitle}>
-        {position || "Administrador"}
-      </Text>
-
-      <Text style={styles.date}>
-        {today}
-      </Text>
+      <View style={styles.meta}>
+        {position ? <Text style={styles.role}>{position}</Text> : null}
+        <Text style={styles.date}>{today}</Text>
+      </View>
     </View>
   );
 }
@@ -45,23 +56,50 @@ const styles = StyleSheet.create({
     marginBottom: Theme.spacing.sm,
   },
 
-  welcome: {
-    fontSize: Theme.typography.screenTitle,
-    fontWeight: "700",
-    color: Theme.colors.text,
-    marginBottom: Theme.spacing.xs,
+  greetingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
 
-  subtitle: {
-    fontSize: Theme.typography.bodySmall,
-    color: Theme.colors.textSecondary,
-    marginBottom: Theme.spacing.xs,
+  greeting: {
+    flexShrink: 1,
+    fontSize: Theme.typography.body,
+    color: "#475569",
+  },
+
+  name: {
+    marginTop: Theme.spacing.xs,
+    fontSize: 26,
+    fontWeight: "700",
+    color: "#203447",
+  },
+
+  meta: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: Theme.spacing.sm,
+    marginTop: Theme.spacing.sm,
+    marginBottom: Theme.spacing.md,
+  },
+
+  role: {
+    backgroundColor: "#C6E1F3",
+    color: Theme.colors.primary,
+    fontWeight: "600",
+    fontSize: Theme.typography.caption,
+    paddingHorizontal: 10,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radius.full,
+    overflow: "hidden",
   },
 
   date: {
-    fontSize: Theme.typography.bodySmall,
-    color: Theme.colors.textSecondary,
-    marginBottom: Theme.spacing.lg,
-    textTransform: "capitalize",
+    marginLeft: "auto",
+    maxWidth: "100%",
+    textAlign: "right",
+    fontSize: Theme.typography.caption,
+    color: "#475569",
   },
 });
