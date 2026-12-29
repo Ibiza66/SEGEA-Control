@@ -23,7 +23,12 @@ export const ACCREDITATION_KEY = "pending_inspection_accreditation_v2";
 export function accreditationReference(row: PendingInspectionWorkflow) {
   return JSON.stringify([2, row.inspection.id, row.inspection.vehicleId, row.iniciadoPorId,
     row.fechaInicio, !!row.inspection.vinculoChecklist, !!row.inspection.evidenciaDocumental,
-    !!row.inspection.evidenciaTolerancia, !!row.inspection.evidenciaRevisionTecnica]);
+    !!row.inspection.evidenciaTolerancia, !!row.inspection.evidenciaRevisionTecnica,
+    // Conservar exactamente la referencia anterior para marcadores sin esta captura.
+    ...(row.inspection.estadoProgramacionPreventiva === undefined ? [] : [
+      row.inspection.estadoProgramacionPreventiva, row.inspection.kilometrajeProximaMantencion,
+      row.inspection.kilometrajeActual,
+    ])]);
 }
 
 // Solo se prepara esta segunda referencia al acreditar una lectura conservada.

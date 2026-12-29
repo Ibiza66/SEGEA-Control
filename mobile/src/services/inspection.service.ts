@@ -152,6 +152,7 @@ function getOriginalInspectionData(
     evidenciaRevisionTecnica: inspection.evidenciaRevisionTecnica,
     evidenciaDocumental: inspection.evidenciaDocumental,
     evidenciaTolerancia: inspection.evidenciaTolerancia,
+    estadoProgramacionPreventiva: inspection.estadoProgramacionPreventiva,
     identidadVehicular: inspection.identidadVehicular,
 
     kilometrajeActual:
@@ -1023,13 +1024,13 @@ async function captureSubmission(input: Inspection, channel: Channel, verify: ()
   const evidenciaTolerancia = captureTolerance(input, objetivoPreventivo, controls);
   const captured = {
     ...input, ...evidence, evidenciaTolerancia,
-    ...(input.vinculoChecklist && { kilometrajeAnterior, kilometrajeProximaMantencion: objetivoPreventivo }),
+    ...(input.vinculoChecklist && { kilometrajeAnterior }),
+    kilometrajeProximaMantencion: objetivoPreventivo,
     ...(registro && { evidenciaDocumental: {
       version: 1 as const, inspectionId: input.id, vehicleId: input.vehicleId, registro,
       fechaEvaluacion: evidence.evidenciaRevisionTecnica.fechaEvaluacion,
       diaEvaluacion: santiagoDay(evidence.evidenciaRevisionTecnica.fechaEvaluacion),
     } }),
-    ...(evidenciaTolerancia && { kilometrajeProximaMantencion: evidenciaTolerancia.objetivo }),
   };
   if (input.vinculoChecklist) {
     await verifyStoredSeal(captured);
@@ -1043,6 +1044,7 @@ async function reserve(inspection: Inspection, channel: Channel, verify: () => v
   const controls = answers === undefined ? undefined : { ...answers };
   const input = cloneInspection({
     ...inspection, evidenciaDocumental: undefined, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined, evidenciaTolerancia: undefined,
+    kilometrajeProximaMantencion: undefined, estadoProgramacionPreventiva: undefined,
   });
   verifyInspectionAuthor(input);
   validateInspectionWorkflowInput(input);

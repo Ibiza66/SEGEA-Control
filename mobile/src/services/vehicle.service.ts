@@ -7,7 +7,7 @@ import { assertPendingRecord } from "./maintenance.service";
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 import { isStoredInstant } from "../utils/dateFormatting";
 import {
-  getPreventiveNotice, preventivePlan, uniquePreventiveIndex, validatePreventivePlan,
+  getMaintenanceInfo, getPreventiveNotice, preventivePlan, uniquePreventiveIndex, validatePreventivePlan,
 } from "./preventiveMaintenance.service";
 import {
   TECHNICAL_INSPECTION_VERSION,
@@ -359,12 +359,18 @@ export function captureStoredInspectionEvidence(
       marca: description(vehicle.marca),
       modelo: description(vehicle.modelo),
     });
+    const exact = unique && uniquePreventiveIndex(vehicles, vehicleId) >= 0;
+    const plan = getMaintenanceInfo(vehicle);
+    const estadoProgramacionPreventiva = !exact ? "datos_contradictorios" :
+      plan.situacion === "datos_invalidos" || plan.situacion === "datos_contradictorios" ||
+      plan.situacion === "sin_programacion" ? plan.situacion : "registrada";
     return {
       evidenciaRevisionTecnica, identidadVehicular,
-      registro: unique && uniquePreventiveIndex(vehicles, vehicleId) >= 0 ? documentFields(vehicle.documentos) : undefined,
-      objetivoPreventivo: vehicle.kilometrajeProximaMantencion,
+      registro: exact ? documentFields(vehicle.documentos) : undefined,
+      estadoProgramacionPreventiva,
+      objetivoPreventivo: exact ? plan.kilometrajeProgramado ?? undefined : undefined,
       kilometrajeAnterior: vehicle.kilometraje,
-    };
+    } as const;
   });
 }
 

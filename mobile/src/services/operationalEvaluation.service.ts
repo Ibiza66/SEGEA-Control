@@ -89,13 +89,28 @@ function preventive(row: Inspection, objective?: number): Finding {
   const km = row.kilometrajeActual;
   const previous = row.kilometrajeAnterior;
   const stored = row.kilometrajeProximaMantencion;
+  const plan = row.estadoProgramacionPreventiva;
+  const conflict = objective !== undefined && stored !== undefined && objective !== stored;
   if (km === undefined || (previous !== undefined &&
-      (!Number.isSafeInteger(previous) || previous < 0 || previous > km)) ||
-      (objective !== undefined && stored !== undefined && objective !== stored)) return "pendiente";
+      (!Number.isSafeInteger(previous) || previous < 0 || previous > km))) return "pendiente";
+  if (plan === undefined) {
+    // Las inspecciones anteriores no distinguían la procedencia del objetivo.
+    if (conflict) return "pendiente";
+  } else {
+    // La captura preventiva comparte la referencia vehicular, no las fechas de F05.
+    if (row.identidadVehicular?.version !== 1 || row.identidadVehicular.vehicleId !== row.vehicleId ||
+        stored === undefined || (plan !== "registrada" && plan !== "datos_invalidos" &&
+        plan !== "datos_contradictorios")) return "pendiente";
+  }
   const info = getMaintenanceInfo({
     kilometraje: km, kilometrajeProximaMantencion: stored === undefined ? objective : stored,
   });
-  if (info.situacion === "limite_superado") return "critico";
+  // Una tolerancia original de 1 a 500 km es incompatible con una lectura de más de 500.
+  if (info.situacion === "limite_superado") {
+    return plan !== undefined && row.evidenciaTolerancia !== undefined ? "pendiente" : "critico";
+  }
+  // Una discrepancia externa impide acreditar cumplimiento, sin borrar un exceso histórico.
+  if (conflict || (plan !== undefined && plan !== "registrada")) return "pendiente";
   if (info.situacion === "tolerancia_condicionada") {
     try {
       validateTolerance(row);

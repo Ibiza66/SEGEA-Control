@@ -8,6 +8,24 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F07 · Séptimo bloque desde c2e3f7e · Integridad del objetivo preventivo
+
+Primera intervención aprobada técnicamente tras la revisión de D01. F07 y M5.7.6.6.7.4 siguen abiertas. La matriz preliminar está aprobada, con interpretaciones empresariales pendientes. No se inició el contrato de correspondencias ni se activó la plantilla empresarial.
+
+Los canales directo, recuperable sin sello y recuperable con sello toman el objetivo de la ficha persistida durante la captura autorizada, bajo la cola vehicular. Se descartan el objetivo y el estado enviados por el consumidor. El campo opcional `estadoProgramacionPreventiva` distingue registrada, sin programación, datos inválidos y datos contradictorios. Se conserva un objetivo numérico verificable aunque haya anomalías auxiliares. Estas impiden acreditar cumplimiento y no ocultan un exceso confirmado superior a 500 km. La tolerancia solo se registra de 1 a 500 km inclusive. Una referencia ambigua no acredita objetivo y se mantienen los rechazos previos por ambigüedad.
+
+La referencia independiente del coordinador incluye estado, objetivo y lectura en las nuevas capturas. Los marcadores anteriores conservan su formato. No hay relleno retroactivo ni sustitución por la programación actual. Antes de persistir el marcador, los reintentos dependen de la preparación en memoria del mismo proceso. AsyncStorage no aporta autenticidad ni transacciones entre colecciones. La programación vigente para tareas sigue separada de la evidencia histórica.
+
+**Pruebas automatizadas.** Antes del cambio fallaron 24 de los 38 casos iniciales, incluidos pérdida y sustitución del objetivo. Pasaron los [46 casos definitivos](mobile/scripts/tests/inspectionPreventiveTarget.integration.test.cjs) y los 1.042 anteriores en America/Santiago, UTC y Asia/Tokyo. En total, 1.088 casos distintos y 3.264 ejecuciones satisfactorias. Se cubrieron los ocho límites, anomalías, concurrencia, fallos de escritura, reprogramación, contraste del marcador y recuperación administrativa. TypeScript y ESLint local limpios. ESLint general sin errores y con nueve advertencias previas. Git diff --check sin errores.
+
+**D01 · Prioridad del exceso acreditado.** Antes de corregir el motor fallaron 9 de las 13 nuevas regresiones. En los tres canales, para una lectura de 100.501 km con objetivo de 100.000 km, un objetivo externo de 120.000 km ocultaba la incidencia crítica. El motor comprueba la referencia vehicular, la versión de identidad, el estado de programación y las lecturas de la captura nueva. Reutiliza el cálculo de F06 sobre el objetivo registrado y conserva el exceso crítico verificable aunque el dato externo sea inválido o contradictorio. La discrepancia impide acreditar cumplimiento. Se conserva el tratamiento anterior de los registros sin estado de programación.
+
+Una comprobación adicional en los tres casos de 500 km reprodujo una contradicción interna al alterar la lectura o el objetivo para aparentar 501 km conservando la tolerancia original. Esa combinación queda pendiente. Se mantuvieron los controles de 1 a 500 km y la coexistencia de causas críticas como frenos. El diagnóstico presupone registros provenientes de los servicios autorizados. No autentica por sí solo modificaciones coordinadas de datos locales.
+
+**Validación posterior a D01.** Pasaron los 59 casos específicos (46 anteriores y 13 nuevos) y la regresión restante. Son 1.101 casos diferentes por zona en America/Santiago, UTC y Asia/Tokyo, con 3.303 ejecuciones satisfactorias. TypeScript y ESLint local sin errores ni advertencias. ESLint general sin errores y con las nueve advertencias previas. Git diff --check sin errores. La revisión definitiva repitió estos resultados y verificó por separado 120 combinaciones de tres canales, ocho lecturas y cinco objetivos externos incompatibles. Ninguna ocultó el exceso crítico ni acreditó cumplimiento.
+
+**Pendiente en Android.** Comprobar la captura directa antes, dentro y después de la tolerancia y la conservación tras reapertura y reprogramación. Los canales recuperables continúan sin integración visible. No se realizaron pruebas físicas en esta intervención.
+
 ## F07 · Sexto bloque desde a9ac913 · Demostración aprobada técnicamente
 
 **Acceso.** En desarrollo, abrir Iniciar sesión y pulsar «Demo · Checklist vehicular» sin ingresar credenciales. La [guía de Expo Go y matriz de pruebas físicas](docs/Validacion-F07-Demo.md) detalla el recorrido. La demostración se abre en un modal desde el acceso, sin ruta propia ni integración con el Check-in de 13 puntos.

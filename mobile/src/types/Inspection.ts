@@ -160,6 +160,8 @@ export interface Inspection {
   kilometrajeActual?: number;
   kilometrajeAnterior?: number;
   kilometrajeProximaMantencion?: number;
+  // Ausente en registros anteriores. Una anomalía auxiliar puede coexistir con un objetivo verificable.
+  estadoProgramacionPreventiva?: "registrada" | "sin_programacion" | "datos_invalidos" | "datos_contradictorios";
 
   // Información registrada por el trabajador
   observaciones: string;
