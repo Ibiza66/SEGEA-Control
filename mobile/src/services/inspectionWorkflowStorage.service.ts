@@ -12,6 +12,7 @@ import { validStoredIdentity } from "../utils/inspectionVehicleIdentity";
 import { validateTolerance } from "./maintenanceTolerance";
 import { verifyStoredSeal } from "./checklistStorage.service";
 import { assertChecklistContract } from "./inspectionChecklist";
+import { historicalMapping } from "../config/operationalMappings";
 import { validateInspectionWorkflowInput } from "./inspectionWorkflowValidation.service";
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 
@@ -28,6 +29,9 @@ export function accreditationReference(row: PendingInspectionWorkflow) {
     ...(row.inspection.estadoProgramacionPreventiva === undefined ? [] : [
       row.inspection.estadoProgramacionPreventiva, row.inspection.kilometrajeProximaMantencion,
       row.inspection.kilometrajeActual,
+    ]),
+    ...(row.inspection.versionCorrespondencias === undefined ? [] : [
+      row.inspection.versionChecklist, row.inspection.versionCorrespondencias,
     ])]);
 }
 
@@ -145,6 +149,7 @@ function validateRecord(value: unknown, reading: boolean): asserts value is Pend
   }
 
   assertChecklistContract(workflow.inspection);
+  historicalMapping(workflow.inspection);
   if (workflow.versionAcreditacion !== undefined || workflow.cantidadAjustes !== undefined) {
     const proof = workflow.acreditacion;
     if (workflow.versionAcreditacion !== 2 || !proof || proof.etapa !== workflow.etapa ||

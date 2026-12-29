@@ -1,4 +1,5 @@
 import { santiagoDay } from "./vehicleDocuments";
+import { historicalMapping, provisionalMapping } from "../config/operationalMappings";
 import { isStoredInstant } from "../utils/dateFormatting";
 import { assertChecklistContract, assertUniqueSeal, projectSeal } from "./inspectionChecklist";
 import { requireOwnSeal, verifyStoredSeal, type StoredChecklist } from "./checklistStorage.service";
@@ -171,6 +172,7 @@ function getOriginalInspectionData(
 
     versionChecklist:
       inspection.versionChecklist,
+    versionCorrespondencias: inspection.versionCorrespondencias,
     vinculoChecklist: inspection.vinculoChecklist,
 
     origen: inspection.origen,
@@ -1024,6 +1026,7 @@ async function captureSubmission(input: Inspection, channel: Channel, verify: ()
   const evidenciaTolerancia = captureTolerance(input, objetivoPreventivo, controls);
   const captured = {
     ...input, ...evidence, evidenciaTolerancia,
+    versionCorrespondencias: provisionalMapping.versionCorrespondencias,
     ...(input.vinculoChecklist && { kilometrajeAnterior }),
     kilometrajeProximaMantencion: objetivoPreventivo,
     ...(registro && { evidenciaDocumental: {
@@ -1032,6 +1035,7 @@ async function captureSubmission(input: Inspection, channel: Channel, verify: ()
       diaEvaluacion: santiagoDay(evidence.evidenciaRevisionTecnica.fechaEvaluacion),
     } }),
   };
+  historicalMapping(captured);
   if (input.vinculoChecklist) {
     await verifyStoredSeal(captured);
     verify();
@@ -1045,6 +1049,7 @@ async function reserve(inspection: Inspection, channel: Channel, verify: () => v
   const input = cloneInspection({
     ...inspection, evidenciaDocumental: undefined, evidenciaRevisionTecnica: undefined, identidadVehicular: undefined, evidenciaTolerancia: undefined,
     kilometrajeProximaMantencion: undefined, estadoProgramacionPreventiva: undefined,
+    versionCorrespondencias: undefined,
   });
   verifyInspectionAuthor(input);
   validateInspectionWorkflowInput(input);

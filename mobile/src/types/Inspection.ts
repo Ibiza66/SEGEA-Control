@@ -155,6 +155,8 @@ export interface Inspection {
     capturaVehiculo: string;
   }>;
   versionReglas?: string;
+  // Referencia del catálogo de evidencias. No expresa evaluación ni autorización.
+  versionCorrespondencias?: string;
 
   // Kilometraje registrado durante el checklist
   kilometrajeActual?: number;

@@ -8,6 +8,20 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F07 · Séptimo bloque desde fbb48b0 · Contrato de correspondencias aprobado técnicamente
+
+**Revisión definitiva.** Se repitió la regresión completa con los resultados indicados abajo. Por separado, se contrastaron las 60 preguntas con la matriz y se verificó la inmutabilidad de ambos catálogos y sus estructuras anidadas. Se rechazaron 180 consultas con duplicados, sección incorrecta o versión cruzada. En 16 escenarios de recuperación simulada (con y sin sello, trabajador y administrador, cuatro alteraciones de referencia), se mantuvo el marcador y no se creó ninguna inspección. Estas comprobaciones adicionales no aumentan el conteo de pruebas permanentes. El motor y la interfaz permanecen intactos. La aprobación técnica no resuelve las interpretaciones empresariales pendientes.
+
+**Alcance.** El [catálogo de correspondencias](mobile/src/config/operationalMappings.ts) reutiliza la matriz preliminar documentada más abajo, el catálogo de plantillas y las diez claves del motor F07. La referencia combina código, versión textual de plantilla, versión de correspondencias, sección e identificador de pregunta. La consulta exige coincidencia exacta, sin elegir por número, nombre o posición. Las definiciones y sus listas anidadas son inmutables.
+
+**Matriz.** La versión técnica `f07-rprev05-v7-1` describe las 49 preguntas generales y 11 especiales. Diez vínculos identifican fuentes confirmadas (G01–G06, G09, G26, G27 y G46). Ocho quedan pendientes de confirmación (G07, G11–G12, G32–G33, G47, G48 y E07). Las otras 42 preguntas carecen de vínculo crítico específico en la matriz. Esto no las exime de completitud ni determina si originan una correctiva. Los controles de tolerancia de F06 son evidencias complementarias y no añaden causas de rechazo.
+
+**Límites.** Identificar una fuente no aprueba una equivalencia de respuestas. Hay que distinguir luz quemada y alarma, rotura de parabrisas y falla de aire acondicionado frente a calefacción. Quedan por confirmar el alcance de baliza, repuestos, presión y frenos y la equivalencia de agua con refrigerante. G45 no sustituye al estado general. Permiso, SOAP, revisión técnica, extintores y exceso preventivo se consultarán en sus evidencias propias. La completitud sigue en la plantilla y las incidencias correctivas mantienen sus reglas separadas. El catálogo empresarial solo admite consulta. No se modificaron el motor, el Check-in visible, la autorización ni los estados administrativos. Los estados operacionales automáticos siguen pendientes.
+
+**Historial.** Las nuevas inspecciones de 13 puntos reciben internamente `versionCorrespondencias` con valor `f07-provisional-1` en los canales directo, recuperable sin sello y sellado. La referencia es independiente de `versionChecklist` y de `versionReglas` del evaluador automático. El coordinador contrasta la versión antes de recuperar. Las inspecciones y los marcadores anteriores sin este campo no se completan retroactivamente. El historial conserva una referencia, por lo que deben mantenerse las definiciones publicadas y crear una nueva versión para cada cambio. Persisten los límites de autenticidad y transacciones entre colecciones de AsyncStorage.
+
+**Pruebas automatizadas.** Pasaron las [31 pruebas nuevas](mobile/scripts/tests/operationalMappings.integration.test.cjs) y las 1.116 anteriores en cada zona America/Santiago, UTC y Asia/Tokyo. En total, 1.147 casos distintos y 3.441 ejecuciones satisfactorias. Se comprobaron duplicados, referencias incompatibles, inmutabilidad, configuración pendiente, reintentos, recuperación administrativa, formatos anteriores y revisión humana. TypeScript y ESLint de los archivos intervenidos sin errores ni advertencias. ESLint general sin errores y con nueve advertencias preexistentes. Git diff --check sin errores. No hubo pruebas físicas. F07 y M5.7.6.6.7.4 siguen abiertas.
+
 ## Vehículos · Listado y filtro aprobados
 
 **Android físico.** Constanza confirmó la revisión visual satisfactoria de Vehículos, incluido el funcionamiento del nuevo filtro de regularización preventiva, el buscador, la navegación y los botones. Esta validación amplía la primera comprobación de navegación y botones de Inicio y Vehículos. No implica una prueba exhaustiva de combinaciones de filtros, permisos o accesibilidad.
@@ -16,7 +30,7 @@
 
 **Pruebas automatizadas.** Pasaron las [ocho pruebas de tarjetas](mobile/scripts/tests/vehicleCard.unit.test.cjs). Las comprobaciones adicionales en memoria cubrieron roles, pérdida de sesión antes del alta, búsqueda y alternancia del filtro con contador. La regresión final conjunta de Inicio y Vehículos aprobó 1.116 casos distintos por zona en America/Santiago, UTC y Asia/Tokyo, 3.348 ejecuciones satisfactorias. TypeScript, ESLint de archivos intervenidos y git diff --check sin errores. ESLint general sin errores y con nueve advertencias preexistentes fuera de los cambios.
 
-**Continuación.** M5.7.6.6.7.4 y F07 integral siguen abiertas. Retomar el contrato versionado de correspondencias operacionales del séptimo bloque tras la corrección de D01 en `c761f2b`. Siguen pendientes los [estados operacionales automáticos](docs/01-Requisitos.md) documentados en `2f7d1c1`. No se activaron la plantilla empresarial ni la autorización operacional.
+**Antecedentes.** La corrección de D01 del objetivo preventivo se publicó en `c761f2b`. Siguen pendientes los [estados operacionales automáticos](docs/01-Requisitos.md) documentados en `2f7d1c1`. No se activaron la plantilla empresarial ni la autorización operacional.
 
 ### Referencia visual aprobada para futuros módulos
 
