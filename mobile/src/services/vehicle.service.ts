@@ -25,6 +25,7 @@ import type {
   PendingInspectionWorkflow,
 } from "../types/InspectionWorkflow";
 import { assertCurrentWorkflow } from "./inspectionWorkflowStorage.service";
+import { workflowTime } from "./inspectionWorkflowValidation.service";
 
 import type { TechnicalInspectionEvidence } from "../types/Inspection";
 
@@ -321,12 +322,16 @@ export function captureTechnicalInspectionEvidence(
 export function captureStoredInspectionEvidence(
   vehicleId: string,
   mileage: number | undefined,
-  verifySession: () => void
+  verifySession: () => void,
+  requireUnique = false
 ) {
   return runExclusive(async () => {
     await restoreVehicles(verifySession);
     verifySession();
     const vehicle = requireStoredVehicle(vehicleId);
+    if (requireUnique && uniquePreventiveIndex(vehicles, vehicleId) < 0) {
+      throw new Error("Referencia vehicular ambigua para el checklist sellado.");
+    }
     if (!Number.isSafeInteger(vehicle.kilometraje) || vehicle.kilometraje < 0) {
       throw new Error("El kilometraje almacenado del vehículo no es válido.");
     }
@@ -358,6 +363,7 @@ export function captureStoredInspectionEvidence(
       evidenciaRevisionTecnica, identidadVehicular,
       registro: unique && uniquePreventiveIndex(vehicles, vehicleId) >= 0 ? documentFields(vehicle.documentos) : undefined,
       objetivoPreventivo: vehicle.kilometrajeProximaMantencion,
+      kilometrajeAnterior: vehicle.kilometraje,
     };
   });
 }
@@ -784,10 +790,15 @@ export async function processInspectionMileage(
     const inspectionDate = Date.parse(
       inspection.fecha
     );
+    if (pending && Date.parse(pending.fechaInicio) > Date.now()) {
+      await assertCurrentWorkflow(pending);
+      verify();
+    }
+    const reference = workflowTime(pending);
 
     if (
       !Number.isFinite(inspectionDate) ||
-      inspectionDate > Date.now()
+      inspectionDate > reference
     ) {
       throw new Error(
         "La fecha de la inspección no es válida."
@@ -825,7 +836,7 @@ export async function processInspectionMileage(
       vehicle.fechaActualizacionKilometraje &&
       (
         !Number.isFinite(previousDate) ||
-        previousDate > Date.now()
+        previousDate > reference
       )
     ) {
       throw new Error(

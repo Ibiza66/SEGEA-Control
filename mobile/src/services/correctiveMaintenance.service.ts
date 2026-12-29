@@ -1,3 +1,4 @@
+import { assertChecklistContract } from "./inspectionChecklist";
 import type {
   Inspection,
   ChecklistCondition,
@@ -42,6 +43,7 @@ export function evaluateCorrectiveIncidents(
   if (inspection.origen !== "check-in") {
     return [];
   }
+  assertChecklistContract(inspection);
 
   if (
     !inspection.id?.trim() ||

@@ -2083,6 +2083,12 @@ async function runGroupE() {
       const newerInspectionId =
         "INSP-NEWER-001";
 
+      const source = createWorkflowInspection(
+        { id: OTHER_WORKER_ID, nombre: "Otro", apellido: "Trabajador" },
+        { id: newerInspectionId, fecha: newerDate, kilometrajeActual: newerMileage }
+      );
+      await mockAsyncStorage.setItem("inspections", JSON.stringify([source]));
+
       const vehicles =
         await readStoredVehicles();
 
@@ -2138,8 +2144,10 @@ async function runGroupE() {
       // La inspección histórica
       // debe quedar registrada.
 
-      const inspections =
-        await readStoredInspections();
+      const stored = await readStoredInspections();
+      assert.equal(stored.length, 2);
+      assert.deepEqual(stored.find(row => row.id === newerInspectionId), JSON.parse(JSON.stringify(source)));
+      const inspections = stored.filter(row => row.id === inspection.id);
 
       assert.equal(
         inspections.length,

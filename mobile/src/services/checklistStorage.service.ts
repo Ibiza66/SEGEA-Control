@@ -1,11 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { checklistCatalog } from "../config/checklistCatalog";
 import type { ChecklistReference, ChecklistSnapshot, ChecklistSubmission } from "../types/ChecklistTemplate";
-import type { InspectionVehicleIdentity } from "../types/Inspection";
+import type { Inspection, InspectionVehicleIdentity } from "../types/Inspection";
 import { isStoredInstant } from "../utils/dateFormatting";
 import { createChecklistCatalog } from "../utils/checklistTemplate";
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
-import { loadPreventiveVehicle } from "./vehicle.service";
+import { matchSeal } from "./inspectionChecklist";
 
 // El id pertenece al espacio de checklists del trabajador. Nunca es un id de inspección.
 // Una copia sellada es evidencia preparada, no acredita envío ni aptitud operacional.
@@ -62,7 +62,7 @@ function encode(records: readonly StoredChecklist[]) {
   return JSON.stringify({ version: 1, registros: records, control: checksum(JSON.stringify(records)) });
 }
 
-function restore(ctx: Context, raw: string | null): StoredChecklist[] {
+function restore(ctx: Pick<Context, "owner" | "verify">, raw: string | null): StoredChecklist[] {
   if (raw === null) return [];
   try {
     const data = JSON.parse(raw);
@@ -133,6 +133,8 @@ async function persist(ctx: Context, id: string, vehicleId: string, copia: Check
     } else {
       check(index === -1);
     }
+    const { loadPreventiveVehicle } = await import("./vehicle.service");
+    ctx.verify();
     const vehicle = await loadPreventiveVehicle(vehicleId);
     ctx.verify();
     const description = (v: unknown) => typeof v === "string" ? v.trim() || undefined : undefined;
@@ -190,4 +192,31 @@ export async function sealChecklist(previous: StoredChecklist) {
   const ctx = editing(previous);
   const copy = checklistCatalog.snapshot([previous.copia.plantilla.referencia], previous.copia.envio);
   return persist(ctx, previous.id, previous.vehiculo.vehicleId, copy, "sellado", previous);
+}
+
+// Una copia emitida en otra sesión no autoriza un nuevo envío.
+export function requireOwnSeal(seal: StoredChecklist) {
+  const ctx = context();
+  const verify = sessions.get(seal);
+  check(verify);
+  verify();
+  check(seal.estado === "sellado" && seal.trabajadorId === ctx.owner && seal.trabajadorNombre === ctx.name);
+}
+
+// Sin tomar la cola de edición desde las colas de kilometraje o marcadores.
+// Solo verifica una asociación. El administrador no recibe el archivo de borradores.
+export async function verifyStoredSeal(inspection: Inspection) {
+  const verify = captureSessionCheck();
+  const user = getCurrentUser();
+  const row: Inspection = JSON.parse(JSON.stringify(inspection));
+  const owner = row.trabajadorId;
+  text(owner);
+  check(user?.activo && (user.rol === "administrador" ||
+    (user.rol === "trabajador" && user.id === owner)));
+  const key = "checklists_v1:" + owner;
+  const raw = await AsyncStorage.getItem(key);
+  verify();
+  const seal = restore({ owner, verify }, raw).find(r => r.id === row.vinculoChecklist?.id);
+  check(seal);
+  matchSeal(row, seal);
 }

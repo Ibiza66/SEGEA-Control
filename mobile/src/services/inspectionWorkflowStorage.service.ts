@@ -4,13 +4,58 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type {
   PendingInspectionWorkflow,
   InspectionWorkflowStage,
+  WorkflowClockAdjustment,
 } from "../types/InspectionWorkflow";
+import { isStoredInstant } from "../utils/dateFormatting";
 
 import { validStoredIdentity } from "../utils/inspectionVehicleIdentity";
 import { validateTolerance } from "./maintenanceTolerance";
+import { verifyStoredSeal } from "./checklistStorage.service";
+import { assertChecklistContract } from "./inspectionChecklist";
+import { validateInspectionWorkflowInput } from "./inspectionWorkflowValidation.service";
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 
 export const WORKFLOW_STORAGE_KEY = "pending_inspection_workflow_v1";
+export const ACCREDITATION_KEY = "pending_inspection_accreditation_v2";
+
+// Una sola referencia local para la única operación activa. El alta siguiente
+// la sustituye únicamente después de comprobar que no hay marcador pendiente.
+export function accreditationReference(row: PendingInspectionWorkflow) {
+  return JSON.stringify([2, row.inspection.id, row.inspection.vehicleId, row.iniciadoPorId,
+    row.fechaInicio, !!row.inspection.vinculoChecklist, !!row.inspection.evidenciaDocumental,
+    !!row.inspection.evidenciaTolerancia, !!row.inspection.evidenciaRevisionTecnica]);
+}
+
+// Solo se prepara esta segunda referencia al acreditar una lectura conservada.
+// Si falla la escritura del marcador, sigue vigente la etapa anterior, nunca
+// se toma una referencia preparada como autorización para avanzar.
+function readingReference(row: PendingInspectionWorkflow, previous: PendingInspectionWorkflow) {
+  return JSON.stringify([accreditationReference(row), row.registroLecturaConservada,
+    previous.versionAcreditacion ?? null]);
+}
+
+function checkReference(row: PendingInspectionWorkflow, reference: string | null) {
+  const contract = accreditationReference(row);
+  if (row.versionAcreditacion === undefined && reference === null) return;
+  if (row.versionAcreditacion === 2 && !row.registroLecturaConservada && reference === contract) return;
+  if (reference) {
+    const prepared: unknown = JSON.parse(reference);
+    if (Array.isArray(prepared) && prepared.length === 3 && prepared[0] === contract &&
+        typeof prepared[1] === "string" && prepared[1] && (prepared[2] === null || prepared[2] === 2)) {
+      if (row.versionAcreditacion === 2 && row.registroLecturaConservada === prepared[1]) return;
+      if (row.etapa === "inspeccion_guardada" && row.resultadoKilometraje === undefined &&
+          row.registroLecturaConservada === undefined && prepared[2] === (row.versionAcreditacion ?? null)) return;
+    }
+  }
+  throw new Error("La versión de acreditación no corresponde a la operación registrada.");
+}
+
+// Testigo local de la primera confirmación. Permite detectar la sustitución
+// completa por otra lectura real, incluso si después cambia el odómetro.
+export function retainedReadingRecord(row: PendingInspectionWorkflow): string {
+  return JSON.stringify([row.inspection.id, row.inspection.vehicleId, row.iniciadoPorId,
+    row.fechaInicio, row.acreditacion?.kilometraje]);
+}
 
 const VALID_STAGES: readonly InspectionWorkflowStage[] = [
   "pendiente",
@@ -20,11 +65,35 @@ const VALID_STAGES: readonly InspectionWorkflowStage[] = [
   "correctiva_sincronizada",
 ];
 
-function isValidDate(value: unknown): boolean {
-  return (
-    typeof value === "string" &&
-    Number.isFinite(Date.parse(value))
-  );
+function markerInstant(value: unknown): value is string {
+  return typeof value === "string" && isStoredInstant(value) && Number.isFinite(Date.parse(value));
+}
+
+function validateClockHistory(workflow: Partial<PendingInspectionWorkflow>) {
+  if (workflow.ajustesReloj === undefined) return;
+  const invalid = () => new Error("El historial de regularizaciones del reloj es inválido.");
+  if (!Array.isArray(workflow.ajustesReloj) || !workflow.ajustesReloj.length) throw invalid();
+  let lastAttempt = 0;
+  let lastStage = -1;
+  for (const event of workflow.ajustesReloj) {
+    const stage = VALID_STAGES.indexOf(event?.etapa);
+    if (!event || !Number.isSafeInteger(event.intento) || event.intento < 1 ||
+        event.intento > workflow.intentos! || stage < 0 || stage > VALID_STAGES.indexOf(workflow.etapa!) ||
+        event.intento < lastAttempt || stage < lastStage ||
+        (event.intento === lastAttempt && stage === lastStage) ||
+        !markerInstant(event.horaLocal) || !["trabajador", "administrador"].includes(event.rol) ||
+        !event.motivo || event.motivo !== adjustmentReason(event.anterior, event.horaLocal, workflow.fechaInicio!)) throw invalid();
+    lastStage = stage;
+    lastAttempt = event.intento;
+  }
+}
+
+export function adjustmentReason(previous: unknown, local: string, start: string):
+  WorkflowClockAdjustment["motivo"] | undefined {
+  if (previous === undefined) return "ausente";
+  if (!markerInstant(previous)) return "invalida";
+  if (Date.parse(previous) > Date.parse(local)) return "retroceso";
+  if (Date.parse(previous) < Date.parse(start)) return "anterior_al_inicio";
 }
 
 function isNonEmptyString(
@@ -39,6 +108,10 @@ function isNonEmptyString(
 export function validatePendingWorkflow(
   value: unknown
 ): asserts value is PendingInspectionWorkflow {
+  validateRecord(value, false);
+}
+
+function validateRecord(value: unknown, reading: boolean): asserts value is PendingInspectionWorkflow {
   if (!value || typeof value !== "object") {
     throw new Error(
       "La operación pendiente no tiene un formato válido."
@@ -64,6 +137,32 @@ export function validatePendingWorkflow(
     throw new Error(
       "La inspección pendiente no tiene un formato válido."
     );
+  }
+
+  assertChecklistContract(workflow.inspection);
+  if (workflow.versionAcreditacion !== undefined || workflow.cantidadAjustes !== undefined) {
+    const proof = workflow.acreditacion;
+    if (workflow.versionAcreditacion !== 2 || !proof || proof.etapa !== workflow.etapa ||
+        workflow.cantidadAjustes !== (workflow.ajustesReloj?.length ?? 0) ||
+        (workflow.resultadoKilometraje === "historico_conservado" &&
+          (!workflow.registroLecturaConservada || !proof.kilometraje?.inspeccionOrigenId))) {
+      throw new Error("Contrato de acreditación incompleto o incompatible.");
+    }
+  }
+  if (workflow.registroLecturaConservada !== undefined &&
+      (workflow.resultadoKilometraje !== "historico_conservado" ||
+       workflow.acreditacion?.kilometraje?.resultado !== "historico_conservado" ||
+       workflow.registroLecturaConservada !== retainedReadingRecord(workflow as PendingInspectionWorkflow))) {
+    throw new Error("Cambió la acreditación histórica del kilometraje.");
+  }
+  if (workflow.inspection.vinculoChecklist) {
+    validateInspectionWorkflowInput(workflow.inspection, workflow as PendingInspectionWorkflow);
+    if (workflow.registroEnvioSellado !== JSON.stringify(workflow.inspection) ||
+        !workflow.inspection.identidadVehicular || !workflow.inspection.evidenciaRevisionTecnica) {
+      throw new Error("Se alteró el envío sellado.");
+    }
+  } else if (workflow.registroEnvioSellado !== undefined) {
+    throw new Error("Falta el vínculo del checklist sellado.");
   }
 
   // Detecta pérdida o sustitución parcial. No autentica el almacenamiento local.
@@ -95,23 +194,14 @@ export function validatePendingWorkflow(
     );
   }
 
-  if (
-    !isValidDate(workflow.fechaInicio) ||
-    !isValidDate(workflow.fechaActualizacion)
-  ) {
+  // Solo la última actualización admite regularización. Nunca suplir el inicio.
+  if (!markerInstant(workflow.fechaInicio) || (!reading && !markerInstant(workflow.fechaActualizacion))) {
     throw new Error(
       "Las fechas de la operación pendiente no son válidas."
     );
   }
 
-  if (
-    Date.parse(workflow.fechaActualizacion!) <
-    Date.parse(workflow.fechaInicio!)
-  ) {
-    throw new Error(
-      "La cronología de la operación pendiente no es válida."
-    );
-  }
+  validateClockHistory(workflow);
 
   if (
     typeof workflow.intentos !== "number" ||
@@ -156,6 +246,7 @@ if (
 
 export async function readPendingInspectionWorkflow():
   Promise<PendingInspectionWorkflow | null> {
+  const verify = captureSessionCheck();
   const raw = await AsyncStorage.getItem(WORKFLOW_STORAGE_KEY);
 
   if (raw === null) {
@@ -172,7 +263,20 @@ export async function readPendingInspectionWorkflow():
     );
   }
 
-  validatePendingWorkflow(parsed);
+  validateRecord(parsed, true);
+  verify();
+  const reference = await AsyncStorage.getItem(ACCREDITATION_KEY);
+  verify();
+  checkReference(parsed, reference);
+  if (parsed.inspection.vinculoChecklist) {
+    verify();
+    requireOwner(parsed);
+    await verifyStoredSeal(parsed.inspection);
+    verify();
+    const current = await AsyncStorage.getItem(WORKFLOW_STORAGE_KEY);
+    verify();
+    if (current !== raw) throw new Error("El marcador cambió durante la verificación del checklist.");
+  }
 
   return parsed;
 }
@@ -259,6 +363,14 @@ function validateWorkflowTransition(
   // Proteger los datos originales.
 
   if (
+    (previous.versionAcreditacion !== next.versionAcreditacion &&
+      !(previous.versionAcreditacion === undefined && next.versionAcreditacion === 2 &&
+        previous.etapa === "inspeccion_guardada" && next.etapa === "kilometraje_procesado" &&
+        next.resultadoKilometraje === "historico_conservado")) ||
+    previous.registroEnvioSellado !== next.registroEnvioSellado ||
+    (previous.registroLecturaConservada !== next.registroLecturaConservada &&
+      !(previous.etapa === "inspeccion_guardada" && next.etapa === "kilometraje_procesado" &&
+        previous.registroLecturaConservada === undefined)) ||
     !sameData(
       previous.inspection,
       next.inspection
@@ -280,16 +392,7 @@ function validateWorkflowTransition(
     );
   }
 
-  // Impedir retrocesos cronológicos.
-
-  if (
-    Date.parse(next.fechaActualizacion) <
-    Date.parse(previous.fechaActualizacion)
-  ) {
-    throw new Error(
-      "La fecha de actualización no puede retroceder."
-    );
-  }
+  // La secuencia se comprueba por intento y etapa. El reloj no ordena las escrituras.
 
   // Proteger el contador de intentos.
 
@@ -387,6 +490,9 @@ export async function writePendingInspectionWorkflow(
   const snapshot: PendingInspectionWorkflow =
     JSON.parse(JSON.stringify(workflow));
 
+  // Resolver el coordinador antes de entrar en la cola. No ejecutar servicios bajo este turno.
+  const { consumeWorkflowAuthorization } = await import("./inspectionWorkflow.service");
+  check();
   return serialize(async () => {
     check();
     const previous = await readPendingInspectionWorkflow();
@@ -398,10 +504,30 @@ export async function writePendingInspectionWorkflow(
     if (snapshot.ultimoError !== undefined || baseline !== JSON.stringify(previous)) {
       throw new Error("El avance no corresponde al marcador confirmado.");
     }
+    if (!consumeWorkflowAuthorization(workflow, false)) {
+      // Fuera del coordinador solo se admite registrar un intento, sin inyectar resultados.
+      const attempt = { ...previous, intentos: previous.intentos + 1, ultimoError: undefined };
+      if (JSON.stringify(attempt) !== JSON.stringify(snapshot)) throw new Error("Cambios de etapa no autorizados.");
+    }
     verifySession?.();
     check();
     const confirmed = JSON.stringify(snapshot);
+    if (previous.etapa === "inspeccion_guardada" && snapshot.etapa === "kilometraje_procesado" &&
+        snapshot.resultadoKilometraje === "historico_conservado") {
+      const reference = readingReference(snapshot, previous);
+      await AsyncStorage.setItem(ACCREDITATION_KEY, reference);
+      check();
+      const stored = await AsyncStorage.getItem(ACCREDITATION_KEY);
+      check();
+      const current = await AsyncStorage.getItem(WORKFLOW_STORAGE_KEY);
+      check();
+      verifySession?.();
+      if (stored !== reference || current === null || JSON.stringify(JSON.parse(current)) !== baseline) {
+        throw new Error("No se pudo confirmar la referencia de la lectura conservada.");
+      }
+    }
     await AsyncStorage.setItem(WORKFLOW_STORAGE_KEY, confirmed);
+    check();
     return diagnosticFor(confirmed);
   });
 }
@@ -413,17 +539,21 @@ export async function removePendingInspectionWorkflow(
 ): Promise<void> {
   const check = captureSessionCheck();
   const baseline = JSON.stringify(expected);
+  const { consumeWorkflowAuthorization } = await import("./inspectionWorkflow.service");
+  check();
+  const authorized = !!expected && consumeWorkflowAuthorization(expected, true);
   return serialize(async () => {
     check();
     await removeConfirmed(inspectionId, () => {
       verifySession?.();
       check();
-    }, baseline);
+    }, baseline, authorized);
     check();
   });
 }
 
-async function removeConfirmed(inspectionId: string, verifySession: () => void, baseline?: string) {
+async function removeConfirmed(inspectionId: string, verifySession: () => void, baseline: string | undefined,
+  authorized: boolean) {
   if (!isNonEmptyString(inspectionId)) {
     throw new Error(
       "El identificador de la inspección no es válido."
@@ -457,5 +587,31 @@ async function removeConfirmed(inspectionId: string, verifySession: () => void, 
   }
 
   verifySession();
+  if (!authorized) {
+    throw new Error("Retirada sin acreditación del coordinador.");
+  }
+  if (pending.ajustesReloj) {
+    // Conservar la trazabilidad después de retirar el marcador. Cada evento
+    // se escribe una vez y un reintento exige el mismo contenido.
+    for (const adjustment of pending.ajustesReloj) {
+      const key = "inspection_clock_v1:" + JSON.stringify([
+        pending.iniciadoPorId, pending.inspection.id, pending.fechaInicio, adjustment.intento, adjustment.etapa,
+      ]);
+      const data = JSON.stringify(adjustment);
+      const existing = await AsyncStorage.getItem(key);
+      verifySession();
+      if (existing === null) {
+        await AsyncStorage.setItem(key, data);
+        verifySession();
+      }
+      if (await AsyncStorage.getItem(key) !== data) {
+        throw new Error("No se pudo confirmar la regularización del reloj.");
+      }
+      verifySession();
+    }
+    const current = await readPendingInspectionWorkflow();
+    verifySession();
+    if (JSON.stringify(current) !== baseline) throw new Error("El marcador cambió al archivar la regularización.");
+  }
   await AsyncStorage.removeItem(WORKFLOW_STORAGE_KEY);
 }

@@ -1,4 +1,7 @@
 import type { Inspection } from "../types/Inspection";
+import type { PendingInspectionWorkflow } from "../types/InspectionWorkflow";
+import { isStoredInstant } from "../utils/dateFormatting";
+import { assertChecklistContract } from "./inspectionChecklist";
 
 import {
   VEHICLE_CHECKLIST_ITEMS,
@@ -15,8 +18,18 @@ function isNonEmptyString(
   );
 }
 
+// Solo para operaciones ya persistidas. El inicio corroborado por la captura
+// documental permite verificar el instante original tras un retroceso del reloj.
+// La fecha de actualización del marcador nunca sirve de referencia.
+export function workflowTime(pending?: PendingInspectionWorkflow): number {
+  const now = Date.now();
+  if (!pending || !isStoredInstant(pending.fechaInicio) || !Number.isFinite(Date.parse(pending.fechaInicio)) ||
+      pending.inspection.evidenciaRevisionTecnica?.fechaEvaluacion !== pending.fechaInicio) return now;
+  return Math.max(now, Date.parse(pending.fechaInicio));
+}
+
 export function validateInspectionWorkflowInput(
-  inspection: Inspection
+  inspection: Inspection, pending?: PendingInspectionWorkflow
 ): void {
   if (!inspection || typeof inspection !== "object") {
     throw new Error(
@@ -81,7 +94,7 @@ export function validateInspectionWorkflowInput(
 
   if (
     !Number.isFinite(inspectionDate) ||
-    inspectionDate > Date.now()
+    inspectionDate > workflowTime(pending)
   ) {
     throw new Error(
       "La fecha de la inspección no es válida."
@@ -143,6 +156,7 @@ export function validateInspectionWorkflowInput(
     );
   }
 
+  assertChecklistContract(inspection);
   const processedItems = new Set<string>();
 
   for (const item of inspection.checklist) {

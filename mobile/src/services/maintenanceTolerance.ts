@@ -1,5 +1,6 @@
 import type { ChecklistCondition, Inspection, ToleranceAnswer, ToleranceEvidence, ToleranceInput } from "../types/Inspection";
 import { getPreventiveNotice } from "./preventiveMaintenance.service";
+import { assertChecklistContract } from "./inspectionChecklist";
 
 export const generalConditions: readonly ToleranceAnswer[] = ["Favorable", "Desfavorable", "No verificado"];
 export const isLevel = (id: string) => id === "nivel_aceite" || id === "nivel_refrigerante";
@@ -25,6 +26,14 @@ function level(inspection: Inspection, id: string): ChecklistCondition {
 export function captureTolerance(
   inspection: Inspection, objetivo?: number, input?: ToleranceInput
 ): ToleranceEvidence | undefined {
+  assertChecklistContract(inspection);
+  return calculateTolerance(inspection, objetivo, input);
+}
+
+// La comprobación histórica mantiene el cálculo original sin decidir la versión operativa.
+function calculateTolerance(
+  inspection: Inspection, objetivo?: number, input?: ToleranceInput
+): ToleranceEvidence | undefined {
   const exceso = toleranceExcess(inspection.kilometrajeActual, objetivo);
   if (exceso === null && input === undefined) return;
   if (exceso === null || !input || input.vehicleId !== inspection.vehicleId ||
@@ -46,7 +55,7 @@ export function captureTolerance(
 export function validateTolerance(inspection: Inspection) {
   const stored = inspection.evidenciaTolerancia;
   if (stored === undefined) return;
-  const expected = captureTolerance(inspection, stored?.objetivo, stored);
+  const expected = calculateTolerance(inspection, stored?.objetivo, stored);
   if (!expected || inspection.kilometrajeProximaMantencion !== expected.objetivo ||
       stored.resultado !== expected.resultado || stored.exceso !== expected.exceso ||
       stored.aceite !== expected.aceite || stored.refrigerante !== expected.refrigerante) {

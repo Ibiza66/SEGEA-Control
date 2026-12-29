@@ -148,6 +148,12 @@ export interface Inspection {
 
   // Versión del formato y reglas de evaluación
   versionChecklist?: string;
+  vinculoChecklist?: Readonly<{
+    id: string;
+    revision: number;
+    referencia: import("./ChecklistTemplate").ChecklistReference;
+    capturaVehiculo: string;
+  }>;
   versionReglas?: string;
 
   // Kilometraje registrado durante el checklist

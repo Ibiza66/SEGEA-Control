@@ -11,7 +11,7 @@ import { validateDocuments } from "./maintenanceDocument.service";
 import { loadMembers, getMemberById } from "./member.service";
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 import { assertCurrentWorkflow, readPendingInspectionWorkflow } from "./inspectionWorkflowStorage.service";
-import { validateInspectionWorkflowInput } from "./inspectionWorkflowValidation.service";
+import { validateInspectionWorkflowInput, workflowTime } from "./inspectionWorkflowValidation.service";
 import type { PendingInspectionWorkflow } from "../types/InspectionWorkflow";
 import {
   loadInspections,
@@ -542,7 +542,7 @@ export async function syncPendingPreventiveTask(
       (user?.rol !== "administrador" && pending.iniciadoPorId !== user?.id)) {
     throw new Error("Sin autorización para vincular la tarea preventiva.");
   }
-  validateInspectionWorkflowInput(pending.inspection);
+  validateInspectionWorkflowInput(pending.inspection, pending);
   const result = await synchronizePreventive(vehicleId, inspectionId, task => {
     if (typeof task.id !== "string" || !task.id.trim()) {
       throw new Error("Identificador de tarea preventiva inválido.");
@@ -767,9 +767,11 @@ async function applyPreventiveTask(
 // ==========================================
 
 export async function syncInspectionCorrectiveTasks(
-  inspectionId: string
+  inspectionId: string, expected?: PendingInspectionWorkflow
 ) {
   // Capturar la sesión antes de entrar en la cola.
+  const verify = captureSessionCheck();
+  const pending: PendingInspectionWorkflow | undefined = expected && JSON.parse(JSON.stringify(expected));
   const initialUser = getCurrentUser();
 
   if (
@@ -793,6 +795,7 @@ export async function syncInspectionCorrectiveTasks(
   }
 
   return runExclusive(async () => {
+    verify();
     const queuedUser = getCurrentUser();
 
     if (
@@ -809,8 +812,11 @@ export async function syncInspectionCorrectiveTasks(
     // RECUPERAR DATOS PERSISTIDOS
     // ==========================================
     await restoreTasks();
+    verify();
     await loadInspections();
+    verify();
     await loadVehicles();
+    verify();
 
     // Verificar que la sesión no haya cambiado
     // durante las operaciones asíncronas.
@@ -860,6 +866,21 @@ export async function syncInspectionCorrectiveTasks(
     // VALIDAR VEHÍCULO
     // ==========================================
 
+    if (pending || inspection.vinculoChecklist) {
+      if (normalizedId !== inspectionId || (pending && pending.inspection.id !== inspectionId)) {
+        throw new Error("Referencia correctiva incompatible.");
+      }
+      await verifyPreventiveCheckIn(inspectionId, inspection.vehicleId, inspection);
+      verify();
+      await loadPreventiveVehicle(inspection.vehicleId);
+      verify();
+      if (pending) {
+        await verifyPreventiveCheckIn(inspectionId, inspection.vehicleId, pending.inspection);
+        verify();
+        await assertCurrentWorkflow(pending);
+        verify();
+      }
+    }
     const vehicle = getVehicleById(
       inspection.vehicleId
     );
@@ -885,7 +906,8 @@ export async function syncInspectionCorrectiveTasks(
     const result = generateCorrectiveTasks(
       tasks,
       incidents,
-      vehicle
+      vehicle,
+      new Date(workflowTime(pending))
     );
 
     const summary = {
@@ -930,8 +952,6 @@ export async function syncInspectionCorrectiveTasks(
 
     try {
       await saveTasks();
-
-      return summary;
     } catch (error) {
       tasks.splice(
         0,
@@ -941,6 +961,8 @@ export async function syncInspectionCorrectiveTasks(
 
       throw error;
     }
+    verify();
+    return summary;
   });
 }
 

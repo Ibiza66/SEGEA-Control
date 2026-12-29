@@ -1,4 +1,7 @@
 import { santiagoDay } from "./vehicleDocuments";
+import { isStoredInstant } from "../utils/dateFormatting";
+import { assertChecklistContract, assertUniqueSeal, projectSeal } from "./inspectionChecklist";
+import { requireOwnSeal, verifyStoredSeal, type StoredChecklist } from "./checklistStorage.service";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { inspections } from "../data/inspections";
@@ -36,6 +39,8 @@ import {
 import {
   readPendingInspectionWorkflow,
   validatePendingWorkflow,
+  ACCREDITATION_KEY,
+  accreditationReference,
   WORKFLOW_STORAGE_KEY,
 } from "./inspectionWorkflowStorage.service";
 
@@ -165,6 +170,7 @@ function getOriginalInspectionData(
 
     versionChecklist:
       inspection.versionChecklist,
+    vinculoChecklist: inspection.vinculoChecklist,
 
     origen: inspection.origen,
     legacyId: inspection.legacyId,
@@ -268,6 +274,9 @@ async function requireMatchingPendingWorkflow(
     );
   }
 
+  if (pending.inspection.vinculoChecklist && pending.registroEnvioSellado !== JSON.stringify(inspection)) {
+    throw new Error("El contenido del envío sellado no coincide con el marcador.");
+  }
   if (pending.intentos < 1) {
     throw new Error(
       "La operación pendiente aún no ha iniciado su ejecución."
@@ -819,6 +828,12 @@ export function verifyPreventiveCheckIn(id: string, vehicleId: string, original?
       throw new Error("Inspección no autorizada.");
     }
     validateTolerance(check);
+    assertChecklistContract(check);
+    if (check.vinculoChecklist) {
+      assertUniqueSeal(records, check);
+      await verifyStoredSeal(check);
+      verify();
+    }
   });
 }
 
@@ -997,16 +1012,18 @@ async function captureSubmission(input: Inspection, channel: Channel, verify: ()
   // No mantener la cola de inspecciones mientras se espera a la de vehículos.
   await loadInspections();
   verify();
+  assertUniqueSeal(inspections, input);
   if (uniquePreventiveIndex([...inspections, input], input.id) < 0) {
     throw new Error("Ya existe una inspección con este identificador.");
   }
-  const { objetivoPreventivo, registro, ...evidence } = await captureStoredInspectionEvidence(
-    input.vehicleId, input.kilometrajeActual, verify
+  const { objetivoPreventivo, registro, kilometrajeAnterior, ...evidence } = await captureStoredInspectionEvidence(
+    input.vehicleId, input.kilometrajeActual, verify, !!input.vinculoChecklist
   );
   verify();
   const evidenciaTolerancia = captureTolerance(input, objetivoPreventivo, controls);
-  return {
+  const captured = {
     ...input, ...evidence, evidenciaTolerancia,
+    ...(input.vinculoChecklist && { kilometrajeAnterior, kilometrajeProximaMantencion: objetivoPreventivo }),
     ...(registro && { evidenciaDocumental: {
       version: 1 as const, inspectionId: input.id, vehicleId: input.vehicleId, registro,
       fechaEvaluacion: evidence.evidenciaRevisionTecnica.fechaEvaluacion,
@@ -1014,6 +1031,11 @@ async function captureSubmission(input: Inspection, channel: Channel, verify: ()
     } }),
     ...(evidenciaTolerancia && { kilometrajeProximaMantencion: evidenciaTolerancia.objetivo }),
   };
+  if (input.vinculoChecklist) {
+    await verifyStoredSeal(captured);
+    verify();
+  }
+  return captured;
 }
 
 async function reserve(inspection: Inspection, channel: Channel, verify: () => void, answers?: ToleranceInput) {
@@ -1024,6 +1046,9 @@ async function reserve(inspection: Inspection, channel: Channel, verify: () => v
   });
   verifyInspectionAuthor(input);
   validateInspectionWorkflowInput(input);
+  if (channel === "direct" && input.vinculoChecklist) {
+    throw new Error("Un checklist sellado requiere el coordinador recuperable.");
+  }
   let entry = preparations.get(input.id);
   if (entry) {
     if (entry.channel !== channel || !sameData(entry.input, input) || !sameData(entry.controls, controls)) {
@@ -1085,8 +1110,32 @@ async function savePreparedInspection(entry: Preparation, snapshot: Inspection) 
 }
 
 // El coordinador serializa la creación del marcador. Una vez persistido,
-// la recuperación depende exclusivamente de su copia durable.
+// la recuperación usa su copia durable y, si corresponde, contrasta el sello original.
 export async function persistInitialWorkflow(inspection: Inspection, controls?: ToleranceInput) {
+  const input = cloneInspection(inspection);
+  if (input.vinculoChecklist !== undefined) throw new Error("Vínculo de checklist externo no permitido.");
+  return createInitialMarker(input, controls);
+}
+
+export type SealedSubmission = Readonly<{
+  fecha: string;
+  kilometrajeActual: number;
+  observaciones: string;
+}>;
+
+export async function persistSealedWorkflow(seal: StoredChecklist, details: SealedSubmission, controls?: ToleranceInput) {
+  const { fecha, kilometrajeActual, observaciones } = details;
+  requireOwnSeal(seal);
+  if (!isStoredInstant(fecha) || typeof observaciones !== "string") {
+    throw new Error("Datos de envío del checklist inválidos.");
+  }
+  return createInitialMarker({
+    ...projectSeal(seal), fecha, kilometrajeActual, observaciones,
+    estado: "Pendiente", estadoRevision: "Pendiente", inspector: "", origen: "check-in",
+  }, controls);
+}
+
+async function createInitialMarker(inspection: Inspection, controls?: ToleranceInput) {
   const verify = captureSessionCheck();
   const { entry, snapshot } = await reserve(inspection, "workflow", verify, controls);
   verify();
@@ -1095,10 +1144,14 @@ export async function persistInitialWorkflow(inspection: Inspection, controls?: 
   if (!evidence) throw new Error("Falta la evidencia de la inspección.");
   const workflow: PendingInspectionWorkflow = {
     version: 1,
+    versionAcreditacion: 2,
+    cantidadAjustes: 0,
     inspection: cloneInspection(snapshot),
+    ...(snapshot.vinculoChecklist && { registroEnvioSellado: JSON.stringify(snapshot) }),
     ...(snapshot.evidenciaDocumental && { registroDocumentalOriginal: JSON.stringify(snapshot.evidenciaDocumental) }),
     ...(snapshot.evidenciaTolerancia && { objetivoTolerancia: snapshot.evidenciaTolerancia.objetivo }),
     etapa: "pendiente",
+    acreditacion: { etapa: "pendiente" },
     fechaInicio: evidence.fechaEvaluacion,
     fechaActualizacion: evidence.fechaEvaluacion,
     intentos: 0,
@@ -1107,14 +1160,43 @@ export async function persistInitialWorkflow(inspection: Inspection, controls?: 
   };
   validatePendingWorkflow(workflow);
   await runExclusive(async () => {
+    if (snapshot.vinculoChecklist) {
+      verify();
+      await restoreInspections();
+      verify();
+      assertUniqueSeal(inspections, snapshot);
+      await verifyStoredSeal(snapshot);
+      verify();
+    }
     const pending = await readPendingInspectionWorkflow();
     verify();
     if (pending || uniquePreventiveIndex([...inspections, snapshot], snapshot.id) < 0) {
       throw new Error("Ya existe una operación pendiente o una inspección con este identificador.");
     }
-    await AsyncStorage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(workflow));
+    const serialized = JSON.stringify(workflow);
+    const reference = accreditationReference(workflow);
+    await AsyncStorage.setItem(ACCREDITATION_KEY, reference);
+    verify();
+    const storedReference = await AsyncStorage.getItem(ACCREDITATION_KEY);
+    verify();
+    if (storedReference !== reference) throw new Error("No se confirmó el contrato de acreditación.");
+    try {
+      await AsyncStorage.setItem(WORKFLOW_STORAGE_KEY, serialized);
+    } catch (error) {
+      if (snapshot.vinculoChecklist && await AsyncStorage.getItem(WORKFLOW_STORAGE_KEY) === serialized) {
+        release(entry);
+      }
+      throw error;
+    }
+    if (snapshot.vinculoChecklist) {
+      release(entry);
+      verify();
+      const confirmed = await readPendingInspectionWorkflow();
+      verify();
+      if (JSON.stringify(confirmed) !== serialized) throw new Error("No se confirmó el marcador sellado.");
+    }
   });
-  release(entry);
+  if (!snapshot.vinculoChecklist) release(entry);
   verify();
   return workflow;
 }
@@ -1168,22 +1250,16 @@ export async function persistWorkflowInspection(
     verifyPersistenceSession();
 
     // ========================================
-    // 2. VALIDAR DATOS DE LA INSPECCIÓN
+    // 2. COMPROBAR EL MARCADOR ANTES DE USAR SU INSTANTE ORIGINAL
     // ========================================
 
-    validateInspectionWorkflowInput(
-      snapshot
-    );
-
-    // ========================================
-    // 3. VALIDAR OPERACIÓN PENDIENTE
-    // ========================================
-
-    await requireMatchingPendingWorkflow(
+    const originalMarker = await requireMatchingPendingWorkflow(
       snapshot, baseline
     );
 
     verifyPersistenceSession();
+    // 3. Validar la inspección con la referencia persistida.
+    validateInspectionWorkflowInput(snapshot, originalMarker);
 
     // ========================================
     // 4. RESTAURAR INSPECCIONES
@@ -1212,6 +1288,7 @@ export async function persistWorkflowInspection(
       throw new Error("Inspección no autorizada.");
     }
     const existing = inspections[index];
+    assertUniqueSeal(inspections, snapshot);
 
     if (existing) {
       if (
