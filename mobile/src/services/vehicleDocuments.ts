@@ -91,7 +91,10 @@ function compatibleInstant(reference: unknown, captured: string) {
   return !isStoredInstant(reference) || sameDocumentInstant(reference, captured);
 }
 
-export function validDocumentLink(row: Inspection) {
+type DocumentContext = Pick<Inspection, "id" | "vehicleId" | "evidenciaDocumental" |
+  "identidadVehicular" | "evidenciaRevisionTecnica">;
+
+export function validDocumentLink(row: DocumentContext) {
   const e = row.evidenciaDocumental;
   return !!e && e.version === 1 && text(e.inspectionId) && e.inspectionId === row.id &&
     text(e.vehicleId) && e.vehicleId === row.vehicleId && instantKey(e.fechaEvaluacion) !== undefined &&
@@ -102,7 +105,7 @@ export function validDocumentLink(row: Inspection) {
     !!e.registro && typeof e.registro === "object" && !Array.isArray(e.registro);
 }
 
-export function storedDocumentEvidence(row: Inspection) {
+export function storedDocumentEvidence(row: DocumentContext) {
   const e = row.evidenciaDocumental;
   if (!e || !validDocumentLink(row)) return;
   const data = e.registro;
