@@ -1,4 +1,5 @@
 import { checklistCatalog } from "../config/checklistCatalog";
+import { capturePhysicalValues, physicalKeys, type PhysicalObservation } from "../config/physicalEvidence";
 import { createChecklistCatalog } from "../utils/checklistTemplate";
 import type { Applicability, ChecklistAnswer, ChecklistSubmission, QuestionRule } from "../types/ChecklistTemplate";
 
@@ -26,6 +27,27 @@ const demo = createChecklistCatalog([{
 export const sections = demo.resolve(refs).secciones;
 const items = sections.flatMap(section => section.preguntas.map(q => ({ ...q, section: section.id })));
 
+type PhysicalKey = PhysicalObservation["id"];
+export type DemoDetails = ReturnType<typeof capturePhysicalValues>;
+const labels: Record<PhysicalKey, string> = {
+  luzQuemada: "¿Hay alguna luz quemada?",
+  alarmaSonoraMala: "¿Falla la alarma sonora de retroceso?",
+  parabrisasQuebrado: "¿Está quebrado el parabrisas?",
+  aireAcondicionadoMalo: "¿Falla el aire acondicionado?",
+  calefaccionMala: "¿Falla la calefacción?",
+};
+
+export function physicalControls(answer: ChecklistAnswer, details?: DemoDetails) {
+  if (answer.condicion === na) return [];
+  const question = items.find(q => q.id === answer.itemId);
+  if (!question) return [];
+  return physicalKeys(source.referencia, question.section, question.id).map(key => ({
+    key,
+    label: key === "luzQuemada" && question.id === "general.06" ? "¿Está quemada la luz de retroceso?" : labels[key],
+    value: details?.find(field => field.id === question.id + "." + key)?.valor,
+  }));
+}
+
 export const applicabilityLabels = {
   pendiente: "Por decidir", aplica: "Aplica", no_aplica: "No aplica",
 } as const;
@@ -45,17 +67,19 @@ function describe(draft: ChecklistSubmission) {
 }
 
 type State = ReturnType<typeof describe> & {
+  details: ReadonlyMap<string, DemoDetails>;
   review: boolean;
   target: { id: string; automatic: boolean } | null;
 };
 
 export function startDemo(): State {
-  return { ...describe(demo.start(refs)), review: false, target: null };
+  return { ...describe(demo.start(refs)), details: new Map(), review: false, target: null };
 }
 
 export type DemoAction =
   | { type: "special"; value: Applicability }
   | { type: "answer"; id: string; option: string }
+  | { type: "physical"; id: string; original: ChecklistAnswer; key: PhysicalKey; value: boolean | undefined }
   | { type: "edit"; id: string; field: "observacion" | "justificacion" | "detalle"; value: string }
   | { type: "photos"; id: string; original: ChecklistAnswer; values: readonly string[] }
   | { type: "next" | "go"; id: string }
@@ -83,12 +107,28 @@ export function interact(state: State, action: DemoAction): State {
   if (state.review) return state;
   if (action.type === "special") {
     const draft = demo.changeApplicability(refs, state.draft, "especial", action.value);
-    return { ...describe(draft), review: false, target: null };
+    return { ...describe(draft), details: state.details, review: false, target: null };
   }
   const question = state.active.find(q => q.id === action.id);
   if (!question) return state;
   if (action.type === "next") return advance(state, question.id, false);
   const previous = state.answers.get(question.id);
+  if (action.type === "physical") {
+    if (!previous || previous !== action.original ||
+        (action.value !== undefined && typeof action.value !== "boolean") ||
+        (previous.condicion === options[0] && action.value === true)) return state;
+    const controls = physicalControls(previous, state.details.get(question.id));
+    if (!controls.some(control => control.key === action.key)) return state;
+    const observations = controls.flatMap(control => {
+      const valor = control.key === action.key ? action.value : control.value;
+      return valor === undefined ? [] : [{ id: control.key, valor }];
+    });
+    const details = new Map(state.details);
+    const values = capturePhysicalValues(source.referencia, question.section, previous, observations);
+    if (values.length) details.set(question.id, values);
+    else details.delete(question.id);
+    return { ...state, details, target: null };
+  }
   let answer: ChecklistAnswer;
   if (action.type === "answer") {
     if (previous?.condicion === action.option) return state;
@@ -106,6 +146,8 @@ export function interact(state: State, action: DemoAction): State {
   for (const [id, unchanged] of state.answers) {
     if (id !== question.id) next.answers.set(id, unchanged);
   }
-  const result = { ...next, review: false, target: null };
+  const details = new Map(state.details);
+  if (action.type === "answer") details.delete(question.id);
+  const result = { ...next, details, review: false, target: null };
   return action.type === "answer" ? advance(result, question.id, true) : result;
 }

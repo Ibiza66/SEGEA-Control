@@ -19,6 +19,26 @@ Constanza confirmó los siguientes resultados del rediseño en la configuración
 - [x] Avance automático de Luces Giro a Luz Freno (G05).
 - [x] Regreso a Luces Altas (G01) mediante Primera pendiente.
 
+## Evidencias físicas · Validación parcial en Android
+
+Constanza confirmó en un dispositivo Android los siguientes escenarios de la demo.
+
+- [x] G06. Verificar por separado la luz de retroceso y la alarma sonora.
+- [x] G27. Verificar por separado el aire acondicionado y la calefacción.
+- [x] G06, G26 y G27. Incorporar fotografías y observaciones, editar las verificaciones y conservar los demás campos.
+- [x] G26. Cambiar de «Malo o No Funciona» a «Bueno» y comprobar que se eliminan las evidencias obsoletas de G26, se conserva G27 y se mantiene el contador de progreso.
+
+### Comprobaciones físicas pendientes
+
+Abrir la demo según los pasos de abajo. Para llegar directamente a una pregunta, pulsar **Revisar** y tocar su fila. Las verificaciones son opcionales. «Sí» indica que se observó la falla descrita. «No» la descarta explícitamente y «No verificado» deja el dato sin registrar.
+
+- [ ] G01 a G05. Elegir «Malo o No Funciona». Probar los tres valores sin alterar la respuesta. Comprobar que aún se exigen nota y foto de prueba. Añadir ambas, cambiar la verificación y pulsar **Continuar**. Revisar la conservación de los adjuntos y el avance.
+- [ ] G06. En **Revisar**, comprobar los textos de ambas verificaciones. Pasar la alarma a «No verificado» y comprobar que la luz sigue en «No».
+- [ ] G26. Cancelar el cambio y comprobar que se mantiene el detalle. Tras confirmar el cambio a «Bueno», verificar el avance y abrir **Verificación física, nota o foto** al regresar. «Sí» debe estar deshabilitado.
+- [ ] G27. Activar y desactivar equipamiento especial y comprobar la conservación del detalle en la revisión con 49 y 60 preguntas.
+- [ ] Probar «No Aplica» sin controles físicos y «Falta Colocar / Implementar» con detalle obligatorio independiente. Comprobar que G07 y las preguntas especiales no reciben los nuevos controles.
+- [ ] Revisar con fuente ampliada y TalkBack el nombre de la pregunta, la selección y el estado deshabilitado. Cerrar y reabrir la demo. Confirmar que se descartan los datos de prueba y no se generan registros ni autorizaciones.
+
 ## Abrir en Expo Go
 
 1. Usar un teléfono Android con [Expo Go compatible con SDK 54](https://expo.dev/go?device=true&platform=android&sdkVersion=54) y conectar el equipo de desarrollo y el teléfono a la misma red Wi-Fi.

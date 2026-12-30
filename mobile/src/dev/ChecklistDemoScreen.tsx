@@ -10,7 +10,8 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import GradientBackground from "../components/layout/GradientBackground";
 import { Theme } from "../theme/theme";
 import type { Applicability, ChecklistAnswer, ChecklistQuestion } from "../types/ChecklistTemplate";
-import { applicabilityLabels, interact, options, sections, startDemo, type DemoAction } from "./checklistDemo";
+import { applicabilityLabels, interact, options, physicalControls, sections, startDemo,
+  type DemoAction, type DemoDetails } from "./checklistDemo";
 
 const { colors: c, typography: type, spacing } = Theme;
 type Icon = keyof typeof Ionicons.glyphMap;
@@ -25,15 +26,16 @@ const reasons: Record<string, string> = {
   justificacion: "Justificación", "campo:detalle": "Detalle",
 };
 
-function Button({ label, onPress, icon, primary, selected, context }: {
+function Button({ label, onPress, icon, primary, selected, context, disabled = false }: {
   label: string; onPress: () => void; icon?: Icon; primary?: boolean; selected?: boolean; context?: string;
+  disabled?: boolean;
 }) {
-  const color = primary || selected ? c.surface : c.primaryDark;
+  const color = disabled ? c.textSecondary : primary || selected ? c.surface : c.primaryDark;
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected }}
+    <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ selected, disabled }}
       accessibilityLabel={context ? context + ", " + label : label}
       onPress={onPress} style={({ pressed }) => [styles.button, (primary || selected) && styles.solid,
-        pressed && { opacity: 0.7 }]}>
+        disabled && { backgroundColor: "#E9EDF2" }, pressed && { opacity: 0.7 }]}>
       {icon && <Ionicons accessible={false} name={icon} size={20} color={color} />}
       <Text style={[styles.label, { color }]}>{label}</Text>
       {selected && <Ionicons accessible={false} name="checkmark" size={18} color={color} />}
@@ -55,7 +57,13 @@ export default function DemoEntry() {
   );
 }
 
-function Evidence({ answer, send }: { answer: ChecklistAnswer; send: Dispatch<DemoAction> }) {
+const choices = [
+  { label: "Sí", value: true }, { label: "No", value: false }, { label: "No verificado", value: undefined },
+] as const;
+
+function Evidence({ answer, send, physical }: {
+  answer: ChecklistAnswer; send: Dispatch<DemoAction>; physical?: DemoDetails;
+}) {
   const id = answer.itemId;
   const photos = answer.fotos ?? [];
   const busy = useRef(false);
@@ -91,10 +99,30 @@ function Evidence({ answer, send }: { answer: ChecklistAnswer; send: Dispatch<De
       </View>
     );
   }
+  const controls = physicalControls(answer, physical);
+  const panel = controls.length > 0 && (
+    <View style={styles.physical}>
+      <Text style={styles.kicker}>Verificación física · Opcional</Text>
+      {controls.map(control => (
+        <View key={control.key} style={{ gap: 6 }}>
+          <Text style={styles.label}>{control.label}</Text>
+          <View style={styles.wrap}>
+            {choices.map(({ label, value }) => (
+              <Button key={label} label={label} context={answer.item + ", " + control.label}
+                selected={control.value === value} disabled={answer.condicion === options[0] && value === true}
+                onPress={() => send({ type: "physical", id, original: answer, key: control.key, value })} />
+            ))}
+          </View>
+        </View>
+      ))}
+      {answer.condicion === options[0] && <Text style={styles.small}>Para indicar una falla, cambia la respuesta «Bueno».</Text>}
+    </View>
+  );
   return (
     <View style={styles.stack}>
       {answer.condicion === options[2] && field("justificacion", "Justificación obligatoria", answer.justificacion)}
       {answer.condicion === options[3] && field("detalle", "Detalle obligatorio", String(answer.complementos?.[0]?.valor ?? ""))}
+      {answer.condicion !== options[1] && panel}
       {field("observacion", answer.condicion === options[1] ? "Observación obligatoria" : "Observación opcional", answer.observacion)}
       <Text style={styles.label}>{answer.condicion === options[1] ? "Fotografía obligatoria" : "Fotografías opcionales"}</Text>
       <View style={styles.wrap}>
@@ -109,20 +137,24 @@ function Evidence({ answer, send }: { answer: ChecklistAnswer; send: Dispatch<De
             onPress={() => send({ type: "photos", id, original: answer, values: photos.filter((_, n) => n !== i) })} />
         </View>
       ))}
+      {answer.condicion === options[1] && panel}
     </View>
   );
 }
 
 type CardProps = {
+  physical?: DemoDetails;
   question: ChecklistQuestion; answer?: ChecklistAnswer; gap: string; send: Dispatch<DemoAction>;
   review: boolean; optionWidth: number;
 };
 
-function ReviewRow({ question, answer, gap, send }: CardProps) {
+function ReviewRow({ question, answer, gap, send, physical }: CardProps) {
   const tone = answer && tones[options.indexOf(answer.condicion)];
   const number = (question.id.startsWith("especial.") ? "E" : "G") + String(question.numero).padStart(2, "0");
   const status = !answer ? "Sin responder" : gap ? "Incompleta · Falta " + gap : "Completa";
-  const note = [answer?.justificacion, answer?.complementos?.[0]?.valor, answer?.observacion].filter(Boolean).join(" · ");
+  const checks = answer ? physicalControls(answer, physical).map(control =>
+    control.label + " " + choices.find(choice => choice.value === control.value)?.label) : [];
+  const note = [answer?.justificacion, answer?.complementos?.[0]?.valor, answer?.observacion, ...checks].filter(Boolean).join(" · ");
   const images = answer?.fotos ?? [];
   return (
     <Pressable accessibilityRole="button" accessibilityHint="Abre esta pregunta en el formulario"
@@ -152,7 +184,7 @@ const Question = memo(function Question(props: CardProps) {
   const { id, nombre, numero } = question;
   const [expanded, setExpanded] = useState(false);
   if (review) return <ReviewRow {...props} />;
-  const details = answer && (expanded || answer.condicion !== options[0] || !!answer.observacion || !!answer.fotos?.length);
+  const details = answer && (expanded || answer.condicion !== options[0] || !!answer.observacion || !!answer.fotos?.length || !!props.physical);
   function choose(option: string) {
     if (answer?.condicion === option) return;
     const apply = () => {
@@ -161,8 +193,8 @@ const Question = memo(function Question(props: CardProps) {
       send({ type: "answer", id, option });
       if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     };
-    if (answer && (answer.observacion || answer.fotos?.length || answer.justificacion || answer.complementos?.length)) {
-      Alert.alert("¿Cambiar respuesta?", "Se quitarán los datos y las fotos de esta respuesta de prueba.", [
+    if (answer && (answer.observacion || answer.fotos?.length || answer.justificacion || answer.complementos?.length || props.physical)) {
+      Alert.alert("¿Cambiar respuesta?", "Se quitarán las verificaciones, los datos y las fotos de esta respuesta de prueba.", [
         { text: "Cancelar", style: "cancel" }, { text: "Cambiar", onPress: apply },
       ]);
     } else apply();
@@ -192,11 +224,12 @@ const Question = memo(function Question(props: CardProps) {
       </View>
       {answer && (details ? (
         <>
-          <Evidence key={answer.condicion} answer={answer} send={send} />
+          <Evidence key={answer.condicion} answer={answer} send={send} physical={props.physical} />
           {gap ? <Text accessibilityLiveRegion="polite" style={styles.warning}>Falta · {gap}</Text> :
             <Button primary label="Continuar" onPress={() => { Keyboard.dismiss(); send({ type: "next", id }); }} />}
         </>
-      ) : <Button label="Añadir nota o foto" icon="attach-outline" onPress={() => setExpanded(true)} />)}
+      ) : <Button label={physicalControls(answer).length ? "Verificación física, nota o foto" : "Añadir nota o foto"}
+        icon="attach-outline" onPress={() => setExpanded(true)} />)}
     </View>
   );
 });
@@ -346,7 +379,7 @@ function Demo({ close }: { close: () => void }) {
                       <View key={q.id} onLayout={e => locate(q.id, e.nativeEvent.layout.y)}>
                         <Question question={q} optionWidth={optionWidth} review={review}
                           gap={state.gaps.get(q.id)?.map(reason => reasons[reason]).join(" · ") ?? ""}
-                          answer={state.answers.get(q.id)} send={send} />
+                          answer={state.answers.get(q.id)} physical={state.details.get(q.id)} send={send} />
                       </View>
                     ))}
                   </Fragment>
@@ -401,6 +434,7 @@ const styles = StyleSheet.create({
     backgroundColor: c.surface, borderRadius: 12, padding: 10, gap: 8,
     borderWidth: 1, borderColor: "#D6E4ED",
   },
+  physical: { gap: 10, backgroundColor: "#F0F5FA", padding: 10, borderRadius: 12, borderWidth: 1, borderColor: "#DCECF8" },
   track: { backgroundColor: c.divider, height: 6, borderRadius: 4, overflow: "hidden" },
   fill: { backgroundColor: c.secondary, height: 6, borderRadius: 4 },
   number: {

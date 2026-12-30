@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { checklistCatalog } from "../config/checklistCatalog";
-import { assertPhysicalOrigin, physicalAnswers, physicalFields, rPrev05Mapping, type PhysicalObservation } from "../config/physicalEvidence";
+import { assertPhysicalOrigin, capturePhysicalValues, physicalAnswers, rPrev05Mapping, type PhysicalObservation } from "../config/physicalEvidence";
 import type { ChecklistReference, ChecklistSnapshot, ChecklistSubmission } from "../types/ChecklistTemplate";
 import type { Inspection, InspectionVehicleIdentity } from "../types/Inspection";
 import { isStoredInstant } from "../utils/dateFormatting";
@@ -215,10 +215,10 @@ export async function recordPhysicalEvidence(previous: StoredChecklist, itemId: 
   const ctx = editing(previous);
   const { envio } = previous.copia;
   const answer = envio.secciones.find(s => s.seccionId === "general")?.respuestas.find(a => a.itemId === itemId);
-  const fields = physicalFields(envio.referencia, "general", itemId);
-  check(answer && fields.length && Array.isArray(observations));
+  check(answer);
+  const values = capturePhysicalValues(envio.referencia, "general", answer, observations);
   const replacement = { ...answer };
-  if (observations.length) {
+  if (values.length) {
     replacement.complementos = [
       { id: "vehicleId", valor: previous.vehiculo.vehicleId },
       { id: "condicionOriginal", valor: answer.condicion },
@@ -227,10 +227,7 @@ export async function recordPhysicalEvidence(previous: StoredChecklist, itemId: 
       { id: "trabajadorId", valor: previous.trabajadorId },
       { id: "revisionCaptura", valor: previous.revision + 1 },
       { id: "instanteIdentidad", valor: previous.vehiculo.capturedAt },
-      ...observations.map(({ id, valor }) => {
-        check(typeof id === "string" && typeof valor === "boolean");
-        return { id: itemId + "." + id, valor };
-      }),
+      ...values,
     ];
   } else delete replacement.complementos;
   const refs = [envio.referencia];

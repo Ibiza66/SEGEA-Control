@@ -8,6 +8,18 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F07 · Séptimo bloque desde 8534924 · Controles físicos de demostración
+
+**Revisión técnica aprobada y [validación física parcial en Android](docs/Validacion-F07-Demo.md).** La tarjeta y la revisión existentes presentan verificaciones opcionales en G01–G06, G26 y G27. «Sí» y «No» expresan valores booleanos. «No verificado» retira el dato sin afectar los demás. Se separan la alarma de la luz de retroceso y la calefacción del aire acondicionado. «Bueno» conserva el avance automático y permite desplegar el detalle al regresar. «No Aplica» no ofrece estos controles. Una corrección confirmada descarta el detalle anterior.
+
+**Aislamiento.** La demo y el servicio comparten la preparación pura de valores por plantilla, sección y pregunta. En la demo se conservan solo en memoria asociados a la respuesta activa. No se simulan credenciales, identidades ni revisiones persistidas. El servicio conserva sus controles de sesión y procedencia. No se activaron el envío, el diagnóstico ni la autorización de salida. Se mantienen los requisitos simulados de progreso y las limitaciones de AsyncStorage. F07 y M5.7.6.6.7.4 continúan abiertas.
+
+**Validación automatizada.** Once pruebas nuevas del estado interactivo, 28 de demo en total. Pasaron 1.243 casos por zona en America/Santiago, UTC y Asia/Tokyo, con 3.729 ejecuciones satisfactorias. TypeScript y ESLint local sin errores. ESLint general sin errores y con nueve advertencias previas tras retirar las exportaciones temporales. Las exportaciones JavaScript Android de desarrollo y producción se generaron correctamente. Solo la de desarrollo contenía el identificador del catálogo simulado, la entrada y los textos específicos de los controles.
+
+**Validación física informada por Constanza.** En G06, G26 y G27 se probaron fotografías, observaciones, edición de verificaciones y conservación de campos. Se distinguieron luz de retroceso y alarma en G06, y aire acondicionado y calefacción en G27. Al cambiar G26 de «Malo o No Funciona» a «Bueno» se eliminaron sus evidencias obsoletas y se conservaron G27 y el contador. Siguen pendientes G01–G05, las variantes detalladas en la guía, accesibilidad, tamaños adicionales, permisos por separado y recorrido integral de 60 preguntas.
+
+**Revisión final.** Se repitió la regresión completa y se comprobó por separado la corrección de G26 con G06 y G27 completas. Los cinco indicadores de la demo aparecieron únicamente en la exportación JavaScript de desarrollo para Android. ESLint general mantuvo nueve advertencias previas. Las comprobaciones de Git pasaron.
+
 ## F07 · Séptimo bloque desde 99e75f4 · Evidencias físicas en borradores v.7
 
 **Revisión técnica definitiva aprobada.** D01, D02 y D03 se revisaron conjuntamente. Pasaron de nuevo 1.232 casos por zona en America/Santiago, UTC y Asia/Tokyo (3.696 ejecuciones). En comprobaciones adicionales con almacenamiento simulado se admitieron las nueve revisiones con sus envíos correspondientes, incluida la inicial sin detalles, y se rechazaron los 72 cruces incompatibles. También se repitieron las 256 combinaciones de conservación y omisión descritas abajo. Se verificó que una edición independiente conserva la evidencia y que la corrección impide reinsertarla desde otra revisión. Sin activación empresarial ni validación física. F07 integral y M5.7.6.6.7.4 permanecen abiertas.

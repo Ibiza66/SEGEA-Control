@@ -13,15 +13,31 @@ export type PhysicalObservation = Readonly<{
   valor: boolean;
 }>;
 
-export function physicalFields(ref: ChecklistReference, section: string, item: string): ChecklistField[] {
+export function physicalKeys(ref: ChecklistReference, section: string, item: string): PhysicalObservation["id"][] {
   if (ref.codigo !== rPrev05Mapping.plantilla.codigo || ref.version !== rPrev05Mapping.plantilla.version ||
       section !== "general") return [];
-  let names: PhysicalObservation["id"][];
-  if (/^general\.0[1-5]$/.test(item)) names = ["luzQuemada"];
-  else if (item === "general.06") names = ["luzQuemada", "alarmaSonoraMala"];
-  else if (item === "general.26") names = ["parabrisasQuebrado"];
-  else if (item === "general.27") names = ["aireAcondicionadoMalo", "calefaccionMala"];
-  else return [];
+  if (/^general\.0[1-5]$/.test(item)) return ["luzQuemada"];
+  if (item === "general.06") return ["luzQuemada", "alarmaSonoraMala"];
+  if (item === "general.26") return ["parabrisasQuebrado"];
+  if (item === "general.27") return ["aireAcondicionadoMalo", "calefaccionMala"];
+  return [];
+}
+
+// Parte pura de la captura. La procedencia persistida la incorpora exclusivamente el servicio.
+export function capturePhysicalValues(ref: ChecklistReference, section: string, answer: ChecklistAnswer,
+  observations: readonly PhysicalObservation[]) {
+  const remaining = new Set(physicalKeys(ref, section, answer.itemId));
+  if (!remaining.size || !Array.isArray(observations)) throw new Error("Pregunta sin detalle físico.");
+  return Object.freeze(observations.map(({ id, valor }: PhysicalObservation) => {
+    if (!remaining.delete(id) || typeof valor !== "boolean" || answer.condicion === "No Aplica" ||
+        (answer.condicion === "Bueno" && valor)) throw new Error("Detalle físico incompatible.");
+    return Object.freeze({ id: answer.itemId + "." + id, valor });
+  }));
+}
+
+export function physicalFields(ref: ChecklistReference, section: string, item: string): ChecklistField[] {
+  const names = physicalKeys(ref, section, item);
+  if (!names.length) return [];
   return [
     { id: "vehicleId", tipo: "texto" },
     { id: "condicionOriginal", tipo: "texto" },

@@ -167,3 +167,92 @@ test("Demo · entrada limitada a desarrollo y sin importaciones de persistencia 
   assert.match(ui, /useReducer\(interact, undefined, startDemo\)/);
   assert.doesNotMatch(ui + read("src/dev/checklistDemo.ts"), /AsyncStorage|\/services\/|expo-router|\.snapshot\(/);
 });
+
+const { physicalControls } = require("../../src/dev/checklistDemo.ts");
+const controls = (state, id) => physicalControls(state.answers.get(id), state.details.get(id));
+const mark = (state, id, key, value, original = state.answers.get(id)) =>
+  interact(state, { type: "physical", id, key, value, original });
+
+for (const [id, keys] of [
+  ...["01", "02", "03", "04", "05"].map(n => ["general." + n, ["luzQuemada"]]),
+  ["general.06", ["luzQuemada", "alarmaSonoraMala"]],
+  ["general.26", ["parabrisasQuebrado"]],
+  ["general.27", ["aireAcondicionadoMalo", "calefaccionMala"]],
+]) test("Demo física · tres estados y procedencia " + id, () => {
+  let state = answer(startDemo(), 1, id);
+  assert.deepEqual(controls(state, id).map(c => c.key), keys);
+  const initial = state.answers.get(id);
+  for (const key of keys) {
+    const get = () => controls(state, id).find(c => c.key === key).value;
+    assert.equal(get(), undefined);
+    for (const value of [true, false, undefined]) {
+      state = mark(state, id, key, value);
+      assert.equal(get(), value);
+      assert.equal(state.answers.get(id), initial);
+      assert.equal(state.target, null);
+      assert.equal(state.progress.completas, 0);
+    }
+  }
+  assert.equal(state.details.size, 0);
+  assert.equal(mark(state, id, "ajeno", true), state);
+  assert.equal(mark(state, id, keys[0], "false"), state);
+});
+
+test("Demo física · alarma y calefacción independientes de la luz y del aire", () => {
+  let state = startDemo();
+  for (const [id, field, auxiliary] of [
+    ["general.06", "luzQuemada", "alarmaSonoraMala"],
+    ["general.27", "aireAcondicionadoMalo", "calefaccionMala"],
+  ]) {
+    state = mark(answer(state, 1, id), id, field, false);
+    state = mark(state, id, auxiliary, true);
+    assert.deepEqual(controls(state, id).map(c => c.value), [false, true]);
+    state = mark(state, id, auxiliary, undefined);
+    assert.deepEqual(controls(state, id).map(c => c.value), [false, undefined]);
+  }
+  const review = interact(special(state, "aplica"), { type: "review" });
+  assert.equal(review.details.size, 2);
+  assert.equal(mark(review, "general.06", "luzQuemada", true), review);
+  const back = interact(review, { type: "go", id: "general.06" });
+  assert.equal(controls(back, "general.06")[0].value, false);
+  assert.equal(answer(back, 0, "general.06").details.size, 1);
+});
+
+test("Demo física · fotos, nota, corrección, navegación e independencia de la captura real", async () => {
+  const before = await mockAsyncStorage.getAllKeys();
+  let state = edit(answer(startDemo(), 1), "observacion", "Prueba");
+  const original = state.answers.get(first);
+  state = mark(state, first, "luzQuemada", true);
+  assert.equal(interact(state, { type: "next", id: first }), state);
+  state = photos(state, ["foto"], original);
+  state = mark(state, first, "luzQuemada", false);
+  assert.equal(state.answers.get(first).observacion, "Prueba");
+  assert.deepEqual(state.answers.get(first).fotos, ["foto"]);
+  assert.equal(state.progress.completas, 1);
+  assert.equal(interact(state, { type: "next", id: first }).target.id, second);
+  state = answer(state, 0);
+  assert.deepEqual(state.target, { id: second, automatic: true });
+  assert.equal(mark(state, first, "luzQuemada", true), state);
+  assert.equal(mark(state, first, "luzQuemada", false, original), state);
+  assert.equal(state.details.size, 0);
+  assert.equal(startDemo().details.size, 0);
+  assert.deepEqual(await mockAsyncStorage.getAllKeys(), before);
+  assert.throws(() => checklistCatalog.resolve([state.draft.referencia]));
+});
+
+test("Demo física · conserva detalle obligatorio y excluye No Aplica, baliza y especiales", () => {
+  let state = mark(answer(startDemo(), 3), first, "luzQuemada", false);
+  assert.deepEqual(state.gaps.get(first), ["campo:detalle"]);
+  state = edit(state, "detalle", "Prueba");
+  assert.equal(controls(state, first)[0].value, false);
+  assert.equal(state.progress.completas, 1);
+  state = answer(state, 2);
+  assert.deepEqual(controls(state, first), []);
+  assert.equal(state.details.size, 0);
+  state = special(state, "aplica");
+  for (const id of ["general.07", "especial.01"]) {
+    state = answer(state, 1, id);
+    assert.deepEqual(controls(state, id), []);
+    assert.equal(mark(state, id, "luzQuemada", true), state);
+  }
+});
