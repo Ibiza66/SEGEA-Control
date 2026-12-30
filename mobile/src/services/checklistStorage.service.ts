@@ -21,6 +21,7 @@ export type StoredChecklist = Readonly<{
 }>;
 
 type Context = {
+  trial: boolean;
   key: string;
   owner: string;
   name: string;
@@ -30,6 +31,12 @@ type Context = {
 // El objeto devuelto actúa como base de edición solo durante su sesión.
 // Después de reiniciar o reingresar se necesita una lectura nueva.
 const sessions = new WeakMap<StoredChecklist, () => void>();
+// Solo los objetos restaurados en el espacio de ensayo pueden continuar editándolo.
+const trialVehicle = typeof __DEV__ !== "undefined" && __DEV__
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  ? (require("../dev/trialVehicle") as typeof import("../dev/trialVehicle")).trialVehicle
+  : undefined;
+const trials = new WeakSet<StoredChecklist>();
 let queue = Promise.resolve();
 
 function check(ok: unknown): asserts ok {
@@ -40,14 +47,19 @@ function text(value: unknown): asserts value is string {
   check(typeof value === "string" && value.length && value.trim() === value);
 }
 
-function context(): Context {
+function context(trial = false): Context {
   const verify = captureSessionCheck();
   const user = getCurrentUser();
   check(user?.activo && user.rol === "trabajador");
   text(user.id);
   const name = [user.nombre, user.apellido].join(" ").trim();
   text(name);
-  return { key: "checklists_v1:" + user.id, owner: user.id, name, verify };
+  let key = "checklists_v1:" + user.id;
+  if (trial && !trialVehicle) throw new Error("Acceso deshabilitado.");
+  if (trial && __DEV__) {
+    key = "trial:" + key;
+  }
+  return { key, trial, owner: user.id, name, verify };
 }
 
 // Control de corrupción accidental. No es una firma ni autentica el almacenamiento.
@@ -63,7 +75,7 @@ function encode(records: readonly StoredChecklist[]) {
   return JSON.stringify({ version: 1, registros: records, control: checksum(JSON.stringify(records)) });
 }
 
-function restore(ctx: Pick<Context, "owner" | "verify">, raw: string | null): StoredChecklist[] {
+function restore(ctx: Pick<Context, "owner" | "verify"> & { trial?: boolean }, raw: string | null): StoredChecklist[] {
   if (raw === null) return [];
   try {
     const data = JSON.parse(raw);
@@ -99,6 +111,13 @@ function restore(ctx: Pick<Context, "owner" | "verify">, raw: string | null): St
       });
       check(JSON.stringify(record) === JSON.stringify(row));
       sessions.set(record, ctx.verify);
+      if (ctx.trial && __DEV__) {
+        check(trialVehicle && trialVehicle({ ...vehiculo, id: vehicleId }, ctx.owner));
+        check(row.id === "v7-" + vehicleId && row.estado === "borrador");
+        check(plantilla.referencia.codigo === rPrev05Mapping.plantilla.codigo &&
+          plantilla.referencia.version === rPrev05Mapping.plantilla.version);
+        trials.add(record);
+      }
       return record;
     });
   } catch {
@@ -139,6 +158,9 @@ async function persist(ctx: Context, id: string, vehicleId: string, copia: Check
     ctx.verify();
     const vehicle = await loadPreventiveVehicle(vehicleId);
     ctx.verify();
+    if (ctx.trial) {
+      check(trialVehicle && trialVehicle(vehicle, ctx.owner));
+    }
     const description = (v: unknown) => typeof v === "string" ? v.trim() || undefined : undefined;
     const vehiculo = {
       version: 1 as const, vehicleId, capturedAt: previous?.vehiculo.capturedAt ?? new Date().toISOString(),
@@ -176,7 +198,7 @@ export async function createChecklistDraft(id: string, vehicleId: string,
 }
 
 function editing(previous: StoredChecklist) {
-  const ctx = context();
+  const ctx = context(trials.has(previous));
   const verify = sessions.get(previous);
   check(verify);
   verify();
@@ -238,6 +260,7 @@ export async function recordPhysicalEvidence(previous: StoredChecklist, itemId: 
 
 // Sellar únicamente la revisión guardada. No se aceptan respuestas ni identidades externas.
 export async function sealChecklist(previous: StoredChecklist) {
+  check(!trials.has(previous));
   const ctx = editing(previous);
   const copy = checklistCatalog.snapshot([previous.copia.plantilla.referencia], previous.copia.envio);
   return persist(ctx, previous.id, previous.vehiculo.vehicleId, copy, "sellado", previous);
@@ -269,3 +292,24 @@ export async function verifyStoredSeal(inspection: Inspection) {
   check(seal);
   matchSeal(row, seal);
 }
+
+// La prueba utiliza la misma cola, validaciones y control de revisión. No admite
+// una colección, plantilla, propietario ni respuestas elegidos por el llamador.
+export const openTrialDraft = typeof __DEV__ !== "undefined" && __DEV__ ? async (vehicleId: string) => {
+  if (!trialVehicle) throw new Error("Acceso deshabilitado.");
+  const ctx = context(true);
+  const { loadPreventiveVehicle } = await import("./vehicle.service");
+  ctx.verify();
+  const vehicle = await loadPreventiveVehicle(vehicleId);
+  ctx.verify();
+  check(trialVehicle(vehicle, ctx.owner));
+  const id = "v7-" + vehicleId;
+  const previous = await serialize(ctx, async rows => rows.find(row => row.id === id));
+  ctx.verify();
+  const refs = [rPrev05Mapping.plantilla];
+  if (previous) {
+    check(previous.trabajadorNombre === ctx.name && previous.vehiculo.vehicleId === vehicleId);
+    return previous;
+  }
+  return persist(ctx, id, vehicleId, checklistCatalog.copyDraft(refs, checklistCatalog.start(refs)), "borrador");
+} : undefined;

@@ -28,6 +28,11 @@ import { getCurrentUser } from "@/src/services/auth.service";
 
 import type { Vehicle } from "@/src/types/Vehicle";
 
+const TrialEntry = __DEV__
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  ? (require("@/src/dev/TrialEntry") as typeof import("@/src/dev/TrialEntry")).default
+  : null;
+
 export default function VehicleDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
@@ -182,6 +187,7 @@ export default function VehicleDetailScreen() {
               onPress={iniciarCheckIn}
             />
           )}
+          {canInspect && TrialEntry && <TrialEntry key={vehicle.id} vehicle={vehicle} />}
         </View>
       </ScreenScrollView>
     </GradientBackground>

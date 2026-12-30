@@ -19,6 +19,17 @@ const photos = (state, values, original = state.answers.get(first)) =>
   interact(state, { type: "photos", id: first, original, values });
 const special = (state, value) => interact(state, { type: "special", value });
 
+test("Demo · reinicio limitado a la revisión confirmada, sin reutilizar el diálogo anterior", () => {
+  const filled = special(photos(edit(answer(startDemo(), 1), "observacion", "nota"), ["file:///foto.jpg"]), "aplica");
+  assert.equal(interact(filled, { type: "reset", expected: filled }), filled);
+  const review = interact(filled, { type: "review" });
+  const newer = interact(review, { type: "review" });
+  assert.equal(interact(newer, { type: "reset", expected: review }), newer);
+  const clean = interact(review, { type: "reset", expected: review });
+  assert.deepEqual(clean, startDemo());
+  assert.equal(review.answers.get(first).observacion, "nota");
+});
+
 test("Demo · conserva las preguntas, numeración, agrupación y cuatro opciones del catálogo", () => {
   assert.deepEqual(sections.map(s => s.preguntas.length), [49, 11]);
   const visible = s => [s.id, s.nombre, s.preguntas.map(q => [q.id, q.numero, q.nombre])];
@@ -26,6 +37,26 @@ test("Demo · conserva las preguntas, numeración, agrupación y cuatro opciones
   assert.deepEqual(options, source.opciones.map(o => o.condicion));
   assert.equal(options.length, 4);
 });
+
+for (const [id, next] of [["general.02", "general.03"], ["general.05", "general.06"]]) {
+  test("Demo · solo Bueno avanza automáticamente en " + id, () => {
+    for (const [index, option] of options.entries()) {
+      let state = answer(startDemo(), index, id);
+      if (option === "Bueno") {
+        assert.deepEqual(state.target, { id: next, automatic: true });
+        continue;
+      }
+      assert.equal(state.target, null);
+      assert.equal(interact(state, { type: "next", id }), state);
+      const field = ["", "observacion", "justificacion", "detalle"][index];
+      state = interact(state, { type: "edit", id, field, value: "Prueba" });
+      if (index === 1) state = interact(state, { type: "photos", id,
+        original: state.answers.get(id), values: ["file:///prueba.jpg"] });
+      assert.equal(state.target, null);
+      assert.deepEqual(interact(state, { type: "next", id }).target, { id: next, automatic: false });
+    }
+  });
+}
 
 test("Demo · sin respuesta ni decisión previa, sin total definitivo", () => {
   const state = startDemo();
@@ -255,4 +286,44 @@ test("Demo física · conserva detalle obligatorio y excluye No Aplica, baliza y
     assert.deepEqual(controls(state, id), []);
     assert.equal(mark(state, id, "luzQuemada", true), state);
   }
+});
+
+test("Interfaz compartida · la demo delega formulario y revisión sin trasladar su configuración", () => {
+  const read = file => fs.readFileSync(path.join(__dirname, "../../src", file), "utf8");
+  const entry = read("dev/ChecklistDemoScreen.tsx");
+  const view = read("components/checklist/VehicleChecklistView.tsx");
+  const helpers = read("components/checklist/checklistPresentation.ts");
+  assert.match(entry, /<VehicleChecklistView form=\{form\} state=\{state\} send=\{send\}/);
+  assert.doesNotMatch(entry, /<ScrollView|function Question\(|function ReviewRow\(/);
+  assert.doesNotMatch(view + helpers, /demo-interaccion|checklistDemo|__DEV__|\/dev\/|AsyncStorage|\/services\/|expo-router|\.snapshot\(|startDemo|createChecklistCatalog/i);
+  assert.match(view, /question\.requisitos\?\.find/);
+  assert.doesNotMatch(view, /condicion === options\[[123]\]/);
+});
+
+test("Interfaz compartida · navegación y conteos equivalentes con 49 y 60 preguntas", () => {
+  const { describeChecklist, advance } = require("../../src/components/checklist/checklistPresentation.ts");
+  const items = sections.flatMap(s => s.preguntas.map(q => ({ ...q, section: s.id })));
+  for (const value of ["pendiente", "aplica", "no_aplica"]) {
+    const state = answer(answer(special(startDemo(), value), 0), 1, second);
+    const model = describeChecklist(state.draft, state.progress, items);
+    assert.equal(model.active.length, value === "aplica" ? 60 : 49);
+    assert.equal(model.counts.completas, 1);
+    assert.equal(model.counts.incompletas, 1);
+    assert.equal(model.counts.sinRespuesta, model.active.length - 2);
+    assert.equal(advance(state, second, true), state);
+    assert.deepEqual(advance(state, first, true).target, { id: second, automatic: true });
+  }
+});
+
+test("Interfaz compartida · controles separados por versión, sección y pregunta", () => {
+  const { presentPhysicalControls } = require("../../src/components/checklist/checklistPresentation.ts");
+  const id = "general.06";
+  const state = mark(answer(startDemo(), 1, id), id, "alarmaSonoraMala", false);
+  const item = state.answers.get(id);
+  const details = state.details.get(id);
+  const present = (ref, section) => presentPhysicalControls(ref, section, item, details);
+  assert.deepEqual(present(source.referencia, "general").map(c => c.value), [undefined, false]);
+  assert.deepEqual(present(source.referencia, "especial"), []);
+  assert.deepEqual(present(PROVISIONAL_REFERENCE, "general"), []);
+  assert.deepEqual(present(state.draft.referencia, "general"), []);
 });

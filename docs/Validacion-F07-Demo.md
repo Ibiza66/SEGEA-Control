@@ -1,4 +1,41 @@
-# F07 · Demostración del checklist R-PREV-05 v.7 en Android
+# F07 · Validación agrupada del checklist R-PREV-05 v.7 en Android
+
+## Intervenciones 1 a 3 · Resultados en Android
+
+El 30/12/2026 Constanza confirmó resultados satisfactorios en los escenarios realizados con la interfaz compartida y el ensayo autenticado.
+
+- [x] Navegación tras corregir el avance automático y persistencia de los borradores.
+- [x] Rediseño compacto de la revisión final.
+- [x] Cancelación del reinicio sin descartar el borrador.
+- [x] Confirmación del reinicio y persistencia posterior.
+- [x] Aislamiento entre vehículos, incluido el reinicio del borrador actual.
+
+### Verificaciones adicionales pendientes
+
+- [ ] Comprobar TalkBack, avance manual con lector de pantalla, háptica, otras pantallas y tamaños de fuente.
+- [ ] Verificar el bloqueo del reinicio durante una escritura en curso y repetir ante interrupciones y cambios de sesión en el dispositivo.
+- [ ] Comprobar por separado los permisos de cámara y galería, la conservación del original y la recuperación de adjuntos.
+- [ ] Completar el recorrido integral de las 60 comprobaciones y las variantes de aplicabilidad en ambos modos.
+
+### Recorrido agrupado
+
+Usar un entorno local de desarrollo con las fichas de ejemplo originales. No usar datos personales ni fotografiar personas, documentos o patentes. Registrar dispositivo, versión de Android y Expo Go, tamaño de fuente y resultado por paso. El recorrido sirve para repetir la prueba. Las casillas abiertas incluyen variantes que no se han confirmado en su totalidad. Los antecedentes de la demostración en memoria corresponden a versiones anteriores.
+
+1. Seguir los pasos 1 a 4 de [Abrir en Expo Go](#abrir-en-expo-go). Mantener Metro en ejecución durante ambas pruebas.
+2. **Interfaz compartida.** En el acceso, abrir **Demo · Checklist vehicular** sin iniciar sesión. Esta demostración conserva requisitos simulados y descarta las respuestas al salir.
+   - [ ] Repetir Bueno, Malo, No Aplica y Falta Colocar / Implementar. Revisar el bloqueo del avance por campos obligatorios simulados, Continuar, teclado, desplazamiento, corrección, iconos, progreso, revisión y navegación directa. Repetir G06, G26 y G27. Salir y confirmar que la demo vuelve vacía.
+3. **Borrador persistente.** Entrar con la cuenta de prueba de trabajador. En Check-in, seleccionar manualmente Toyota Hilux AA-BB-11. En la ficha pulsar **Ensayo · Borrador local v.7**, debajo de **Iniciar Check-in**. Confirmar la cabecera ENSAYO con la patente. Solo funcionan las fichas originales de ejemplo 1 y 2. Si faltan o fueron modificadas, no alterar fichas reales para habilitar la prueba.
+   - [ ] Repetir en ambos modos con avance automático habilitado y sin TalkBack. En G02 y G05, con la siguiente pregunta sin responder, comprobar que solo **Bueno** avanza automáticamente. Probar **Malo o No Funciona**, **No Aplica** y **Falta Colocar / Implementar**. La pregunta debe permanecer visible durante la edición y el guardado. Completar los campos exigidos en la demo y pulsar **Continuar** para pasar a G03 o G06.
+   - [ ] Escribir una nota ficticia, responder varias preguntas rápidamente y cambiar la aplicabilidad especial. Comprobar 49/60, Ir a primera pendiente, revisión y edición. Avanzar no acredita completitud cuando falta definición empresarial. No hay envío.
+   - [ ] Esperar **Guardado local** antes de cerrar. Reabrir desde la misma ficha, reiniciar Expo Go y repetir. Contrastar con Ford Ranger CC-DD-22. El segundo borrador debe ser independiente.
+   - [ ] Cerrar sesión. Verificar que otros roles no tengan el acceso y que el trabajador recupere su propio borrador al volver. Comprobar que **Iniciar Check-in** sigue mostrando el provisional de 13 puntos y salir sin enviarlo.
+4. **Fotos y trazabilidad.** En el ensayo, usar G06, G26 y G27 con Malo. Alternar Sí, No y No verificado por separado para luz y alarma, parabrisas, aire y calefacción.
+   - [ ] Probar cámara y galería por separado, cancelar, denegar permisos cuando Android los solicite y volver a intentar. Adjuntar JPEG o PNG de prueba, comprobar miniaturas y observaciones tras reiniciar. Retirar una foto y confirmar que el original de galería permanece.
+   - [ ] Editar una verificación y después una nota. Comprobar que las demás se conservan. Cancelar y luego confirmar la corrección de G26 a Bueno. Reabrir y verificar que G26 queda sin sus adjuntos anteriores y que G06 y G27 siguen intactas.
+   - [ ] Ante una interrupción, contrastar con el último guardado confirmado. Si aparece **Sin confirmar**, reintentar. Si persiste, salir solo tras aceptar la pérdida de cambios locales y releer la copia persistida. No borrar datos de Expo Go. Si falta una foto o falla la lectura, el ensayo debe advertir y conservar los registros.
+   - [ ] Comprobar que no se hayan generado inspecciones, tareas, cambios de kilometraje ni autorizaciones. Repetir con TalkBack, fuente ampliada, pantalla pequeña y háptica. Registrar como pendientes los escenarios que no se puedan reproducir.
+
+## Antecedentes de la demostración en memoria
 
 **Dos rondas físicas en Android con resultados satisfactorios en los escenarios comprobados.** Sexto bloque de M5.7.6.6.7.4. La demo permite ensayar la interfaz con las 49 comprobaciones generales y las 11 especiales. Las exigencias de campos son ejemplos de interacción y siguen pendientes de definición empresarial.
 

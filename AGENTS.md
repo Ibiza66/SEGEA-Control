@@ -32,3 +32,9 @@ Estas instrucciones se aplican a todo el repositorio.
 
 15. Nunca publiques credenciales, secretos ni datos sensibles de los trabajadores o de la empresa.
 16. Antes de declarar implementada una funcionalidad, comprueba su integración efectiva en el flujo correspondiente. Una pantalla, una estructura o un servicio aislado no bastan para acreditarla.
+
+## Metodología híbrida de trabajo
+
+17. Cuando Constanza autorice un bloque agrupado, continúa entre las intervenciones aprobadas sin exigir aprobaciones ni pruebas físicas intermedias. Comprueba cada intervención con pruebas técnicas pertinentes. Si surge un impedimento que requiera ampliar el alcance o decidir reglas pendientes, consulta antes de hacerlo.
+18. Al terminar el grupo, realiza una revisión técnica consolidada, ejecuta la regresión completa y las comprobaciones estáticas y prepara una única guía de validación física. Distingue las pruebas realizadas de las pendientes en PROGRESS.md.
+19. Mantén los experimentos aislados de producción, con datos de prueba controlados. La autorización de trabajo agrupado no autoriza publicar. Espera la aprobación definitiva del bloque antes de preparar commits o realizar push.
