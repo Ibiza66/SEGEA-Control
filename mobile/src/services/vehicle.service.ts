@@ -230,6 +230,30 @@ export function getVehicles(): Vehicle[] {
   return vehicles.map(cloneVehicle);
 }
 
+// Proyección de consulta al abrir el ensayo. No constituye una captura de inspección.
+export const loadTrialReference = typeof __DEV__ !== "undefined" && __DEV__ ? (id: string) => {
+  const verify = captureSessionCheck();
+  const user = getCurrentUser();
+  return runExclusive(async () => {
+    verify();
+    if (!user?.activo || user.rol !== "trabajador") throw new Error("Acceso no autorizado.");
+    const { trialVehicle } = await import("../dev/trialVehicle");
+    verify();
+    await restoreVehicles(verify);
+    verify();
+    const index = uniquePreventiveIndex(vehicles, id);
+    if (index < 0 || !trialVehicle(vehicles[index], user.id)) throw new Error("Ficha de ensayo incompatible.");
+    const vehicle = vehicles[index];
+    const plan = getMaintenanceInfo(vehicle);
+    return {
+      revision: captureTechnicalInspectionEvidence(id),
+      documentos: documentFields(vehicle.documentos),
+      lectura: plan.kilometrajeActual, objetivo: plan.kilometrajeProgramado, cobertura: plan.cobertura,
+      ultima: typeof vehicle.fechaUltimaMantencion === "string" ? vehicle.fechaUltimaMantencion : undefined,
+    };
+  });
+} : undefined;
+
 // La ausencia de almacenamiento no debe restaurar una ficha antigua en memoria.
 export function loadPreventiveVehicle(id: string) {
   const verify = captureSessionCheck();

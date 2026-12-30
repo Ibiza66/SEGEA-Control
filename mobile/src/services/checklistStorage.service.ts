@@ -7,6 +7,7 @@ import { isStoredInstant } from "../utils/dateFormatting";
 import { createChecklistCatalog } from "../utils/checklistTemplate";
 import { captureSessionCheck, getCurrentUser } from "./auth.service";
 import { matchSeal } from "./inspectionChecklist";
+import type { Field, TrialForm } from "../dev/trialFields";
 
 // El id pertenece al espacio de checklists del trabajador. Nunca es un id de inspección.
 // Una copia sellada es evidencia preparada, no acredita envío ni aptitud operacional.
@@ -18,6 +19,7 @@ export type StoredChecklist = Readonly<{
   trabajadorNombre: string;
   vehiculo: InspectionVehicleIdentity;
   copia: ChecklistSnapshot;
+  formulario?: TrialForm;
 }>;
 
 type Context = {
@@ -37,6 +39,10 @@ const trialVehicle = typeof __DEV__ !== "undefined" && __DEV__
   ? (require("../dev/trialVehicle") as typeof import("../dev/trialVehicle")).trialVehicle
   : undefined;
 const trials = new WeakSet<StoredChecklist>();
+const fields = typeof __DEV__ !== "undefined" && __DEV__
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  ? require("../dev/trialFields") as typeof import("../dev/trialFields")
+  : undefined;
 let queue = Promise.resolve();
 
 function check(ok: unknown): asserts ok {
@@ -108,6 +114,9 @@ function restore(ctx: Pick<Context, "owner" | "verify"> & { trial?: boolean }, r
       const record = Object.freeze({
         id: row.id, revision: row.revision, estado: row.estado, trabajadorId: ctx.owner,
         trabajadorNombre: row.trabajadorNombre, vehiculo, copia,
+        ...(ctx.trial && fields && row.formulario !== undefined && {
+          formulario: fields.trialForm(row.id, ctx.owner, vehicleId, row.formulario.datos),
+        }),
       });
       check(JSON.stringify(record) === JSON.stringify(row));
       sessions.set(record, ctx.verify);
@@ -144,7 +153,7 @@ export async function loadOwnChecklists(): Promise<readonly StoredChecklist[]> {
 }
 
 async function persist(ctx: Context, id: string, vehicleId: string, copia: ChecklistSnapshot,
-  estado: StoredChecklist["estado"], previous?: StoredChecklist) {
+  estado: StoredChecklist["estado"], previous?: StoredChecklist, formulario = previous?.formulario) {
   text(id);
   text(vehicleId);
   return serialize(ctx, async (rows, raw) => {
@@ -174,6 +183,7 @@ async function persist(ctx: Context, id: string, vehicleId: string, copia: Check
     rows[position] = {
       id, revision: (previous?.revision ?? 0) + 1, estado, trabajadorId: ctx.owner,
       trabajadorNombre: ctx.name, vehiculo, copia,
+      ...(formulario && { formulario }),
     };
     const next = encode(rows);
     const saved = restore(ctx, next)[position];
@@ -292,6 +302,20 @@ export async function verifyStoredSeal(inspection: Inspection) {
   check(seal);
   matchSeal(row, seal);
 }
+
+// Reinicio y edición comparten la misma escritura versionada que las preguntas.
+export const writeTrialForm = typeof __DEV__ !== "undefined" && __DEV__ ? async (
+  previous: StoredChecklist, change: { key: Field | "conductor"; value: string } | "reset"
+) => {
+  const ctx = editing(previous);
+  check(ctx.trial && fields);
+  const values = change === "reset" ? fields.emptyFields :
+    fields.changeField(previous.formulario?.datos ?? fields.emptyFields, change.key, change.value);
+  const refs = [rPrev05Mapping.plantilla];
+  const copy = change === "reset" ? checklistCatalog.copyDraft(refs, checklistCatalog.start(refs)) : previous.copia;
+  const id = previous.vehiculo.vehicleId;
+  return persist(ctx, previous.id, id, copy, "borrador", previous, fields.trialForm(previous.id, ctx.owner, id, values));
+} : undefined;
 
 // La prueba utiliza la misma cola, validaciones y control de revisión. No admite
 // una colección, plantilla, propietario ni respuestas elegidos por el llamador.

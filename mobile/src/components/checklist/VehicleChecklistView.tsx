@@ -14,6 +14,8 @@ import { applicabilityLabels, needsInput, type ChecklistViewState, type Checklis
   type PhysicalDetails, type presentPhysicalControls } from "./checklistPresentation";
 
 type Form = Readonly<{
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
   sections: readonly ChecklistSection[];
   options: readonly string[];
   physicalControls: (answer: ChecklistAnswer, details?: PhysicalDetails) => ReturnType<typeof presentPhysicalControls>;
@@ -374,6 +376,7 @@ export function VehicleChecklistView({ state, send, form, close, status, resetDi
                   )}
                   <Text style={styles.small}>{form.hint}</Text>
                   {progress.reglasPendientes && <Text style={styles.warning}>Reglas pendientes de definición</Text>}
+                  {form.header}
                   <View style={styles.actions}>
                     <Pressable accessibilityRole="button" style={styles.actionRow}
                       onPress={() => send({ type: "go", id: "especial" })}>
@@ -428,6 +431,7 @@ export function VehicleChecklistView({ state, send, form, close, status, resetDi
                   </Fragment>
                 ))}
                 <View style={[styles.card, review && { marginTop: 10 }]} onLayout={e => locate("fin", e.nativeEvent.layout.y)}>
+                  {form.footer}
                   <Text style={styles.title}>{progress.finalizable ? form.done : form.incomplete}</Text>
                   <Text style={styles.body}>{summary}. Equipamiento especial · {applicabilityLabels[special]}.</Text>
                   {!review && (first || special === "pendiente") && <Button label="Ir a primera pendiente" onPress={() => send({ type: "go", id: destination })} />}

@@ -3,7 +3,8 @@ import { rPrev05Mapping } from "../config/physicalEvidence";
 import { describeChecklist, presentPhysicalControls, type ChecklistAction, type PhysicalDetails,
   type ChecklistViewState } from "../components/checklist/checklistPresentation";
 import { captureSessionCheck } from "../services/auth.service";
-import { openTrialDraft, recordPhysicalEvidence, updateChecklistDraft } from "../services/checklistStorage.service";
+import { openTrialDraft, recordPhysicalEvidence, updateChecklistDraft, writeTrialForm } from "../services/checklistStorage.service";
+import { changeField, emptyFields, type Field } from "./trialFields";
 import type { ChecklistAnswer, ChecklistSubmission } from "../types/ChecklistTemplate";
 import { editor } from "./checklistEditor";
 import { checkPhotos, copyPhoto } from "./trialPhotos";
@@ -25,10 +26,17 @@ const interact = editor(catalog, refs, refs[0], options, physicalControls, descr
 
 export async function openTrial(vehicleId: string, notify: () => void) {
   const verify = captureSessionCheck();
-  if (!openTrialDraft) throw new Error("Ensayo deshabilitado.");
+  if (!openTrialDraft || !writeTrialForm) throw new Error("Ensayo deshabilitado.");
+  const write = writeTrialForm;
   let row = await openTrialDraft(vehicleId);
   verify();
   checkPhotos(row);
+  const { loadTrialReference } = await import("../services/vehicle.service");
+  verify();
+  if (!loadTrialReference) throw new Error("Ensayo deshabilitado.");
+  const reference = await loadTrialReference(vehicleId);
+  verify();
+  let fields = row.formulario?.datos ?? emptyFields;
   // Solo el servicio conserva y genera metadatos de procedencia. El editor
   // mantiene los valores visibles separados de la edición general.
   const details = new Map<string, PhysicalDetails>();
@@ -72,6 +80,7 @@ export async function openTrial(vehicleId: string, notify: () => void) {
         row = saved;
         if (operation.reset) {
           state = operation.reset;
+          fields = emptyFields;
           attachment = undefined;
         }
         pending.shift();
@@ -94,7 +103,7 @@ export async function openTrial(vehicleId: string, notify: () => void) {
       const reset = interact(state, action);
       if (reset === state) return;
       // Mantener visible la revisión original hasta confirmar la nueva revisión persistida.
-      pending.push({ reset, save: () => updateChecklistDraft(row, reset.draft) });
+      pending.push({ reset, save: () => write(row, "reset") });
       void flush();
       return;
     }
@@ -128,6 +137,20 @@ export async function openTrial(vehicleId: string, notify: () => void) {
 
   return {
     check, send, retry: flush,
+    reference,
+    get identity() { return { worker: row.trabajadorNombre, vehicle: row.vehiculo }; },
+    get fields() { return fields; },
+    setField(key: Field | "conductor", value: string) {
+      check();
+      if (state.review || failed || pending[0]?.reset || fields[key] === value) return;
+      fields = changeField(fields, key, value);
+      // No agrupar cambios que puedan invalidar datos de otra identidad o faena.
+      const note = ["conductor", "nombre", "faena1", "faena2"].includes(key) ? undefined : "form:" + key;
+      if (note && pending.length > 1 && pending[pending.length - 1].note === note) pending.pop();
+      pending.push({ note, save: () => write(row, { key, value }) });
+      notify();
+      void flush();
+    },
     close() { closed = true; },
     get state() { return state; },
     get status() { return failed ? "error" : pending.length ? "saving" : "saved"; },

@@ -8,6 +8,34 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F07 · Intervenciones 4 y 5 desde c980b1d · Encabezado y campos adicionales
+
+**Revisión técnica final satisfactoria.** Se repitieron las 3.873 ejecuciones y las comprobaciones estáticas y de empaquetado descritas abajo. Sin bloqueos para publicar el ensayo. La plantilla empresarial continúa desactivada en producción. La aprobación de estas intervenciones no resuelve las decisiones pendientes de SEGEA.
+
+**30/12/2026 · Revisión técnica consolidada realizada.** Se contrastó el original R-PREV-05 Check list v.7.xls, hoja r-prev-05, 05/08/2026, con la huella SHA-256 registrada en el catálogo. La planilla y sus imágenes permanecen fuera del repositorio. El [panel del ensayo](mobile/src/dev/TrialFieldsPanel.tsx) solo se conecta al ensayo autenticado en desarrollo.
+
+| Filas | Fuentes y tratamiento |
+|---|---|
+| 2–8 | Plantilla v.7, patente e identidad del borrador. Se muestra su creación en Santiago por separado de fecha, hora y kilometraje declarados. Lectura de ficha y mantenciones como referencias al abrir, sin calcular un nuevo objetivo. |
+| 9–15 y 43–45 | Permiso, SOAP, revisión técnica diaria o mensual y extintores individualizados según la ficha. Emisión de gases y dos pares de faena y vencimiento opcionales. No se deduce faena del proyecto ni se presuponen equipos en cabina o pick-up. |
+| 16–18 | Conductor pendiente, trabajador elegido explícitamente u otra persona declarada. Número de licencia municipal como texto y vencimientos municipal e interno independientes. Un cambio de identidad retira las licencias asociadas. |
+| 46–56 | Ubicación en texto por tipo de daño, selector experimental de combustible y observaciones generales independientes de las notas por pregunta. No se reproduce el diagrama ni se deducen porcentajes de las lecturas anteriores. |
+| 57–59 | Se distinguen trabajador autenticado, conductor declarado, responsable sin acreditar y validación pendiente. No se atribuyen firmas, revisión humana ni autorizaciones. |
+
+**Persistencia e integridad.** El [contrato de campos](mobile/src/dev/trialFields.ts) versionado se guarda con el borrador de ensayo en la misma revisión, sujeto a coincidencia de identificadores, sesión y cola de escritura. Los borradores anteriores admiten campos ausentes. Se conservan textos parciales con avisos de formato para fechas, horas y kilometrajes. No adquieren valor de evidencia verificada. La ficha se consulta al abrir, puede quedar desactualizada durante la edición y nunca reconstruye registros históricos. El reinicio confirmado limpia las declaraciones y las respuestas juntas. Persisten las limitaciones de AsyncStorage, del reloj local y de la falta de transacciones con los archivos. Solo datos ficticios.
+
+**Pendientes de SEGEA.** Confirmar obligatoriedad, procedencia y verificación de licencias, gases y acreditaciones, tratamiento de daños y escala de combustible, atribución del responsable, designación del validador y firmas. Pendientes el instante definitivo de realización y la futura captura histórica al enviar. Sin nuevas reglas de rechazo ni cambios en Check-in, el motor, las inspecciones históricas o el provisional.
+
+**Validación automatizada.** Ocho casos nuevos. 1.282 casos por zona en America/Santiago, UTC y Asia/Tokyo, 3.846 ejecuciones satisfactorias. TypeScript y ESLint de archivos intervenidos sin incidencias. ESLint general sin errores y con nueve advertencias previas. Las exportaciones JavaScript Android incluyen los controles del ensayo solo en desarrollo y el provisional en ambos modos.
+
+**Validación física en Android.** Constanza confirmó los campos adicionales, el cambio de conductor, la independencia de las acreditaciones, la persistencia y el reinicio. En la ronda posterior confirmó el formato automático de fechas y horas, la detección de valores inválidos, la corrección de datos y el funcionamiento visual del selector de combustible con conservación de la lectura anterior. La [guía agrupada](docs/Validacion-F07-Demo.md) mantiene abiertas las variantes sin confirmación específica, como pegado y borrado en cada campo, fuente ampliada y recuperación de cada nivel tras cambiar de vehículo.
+
+**Ajustes posteriores.** Las seis fechas editables y la hora del ensayo utilizan teclado numérico, separadores automáticos y avisos de formato y calendario. El borrador conserva entradas parciales sin acreditarlas. La escala experimental E, 1/4, 1/2, 3/4 y F admite dejar el nivel sin indicar. El nivel se guarda por separado de la lectura libre anterior, que se muestra sin conversión. Solo el reinicio confirmado descarta las declaraciones del borrador. La escala definitiva requiere confirmación de SEGEA.
+
+**Plan anterior al sellado.** Se documentó el [requisito de licencias en la ficha del trabajador](docs/01-Requisitos.md#licencias-del-conductor-en-la-ficha-del-trabajador). La reutilización automática dependerá de una vinculación inequívoca, permisos y conservación de la evidencia histórica. El perfil actual no se modificó.
+
+**Regresión tras los ajustes.** Nueve casos nuevos. Pasaron 1.291 casos por zona en America/Santiago, UTC y Asia/Tokyo, 3.873 ejecuciones. TypeScript y ESLint local sin incidencias, ESLint general sin errores y con nueve advertencias previas. Las exportaciones JavaScript Android confirmaron el aislamiento de la escala y el ensayo en desarrollo y la presencia del provisional en ambos modos. F07 integral y M5.7.6.6.7.4 continúan abiertas.
+
 ## F07 · Integración agrupada desde b48d588 · Intervenciones 1 a 3
 
 **Android · 30/12/2026.** Constanza confirmó resultados satisfactorios en navegación, persistencia y aislamiento entre vehículos. En la ronda posterior comprobó la revisión compacta, la cancelación y confirmación del reinicio, la persistencia posterior y el aislamiento entre vehículos. La [guía agrupada](docs/Validacion-F07-Demo.md) distingue los escenarios comprobados de los pendientes, incluidos TalkBack, háptica, otras pantallas y fuentes, permisos por separado y recorrido completo de las 60 comprobaciones.

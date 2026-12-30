@@ -75,6 +75,16 @@ Confirmar con SEGEA qué inspección corresponde y por cuánto tiempo, quién ac
 - No omitir preguntas obligatorias. Al terminar, permitir revisar las respuestas y exigir una acción explícita para enviar la inspección.
 - Mantener la compatibilidad con futuros checklists configurables de vehículos y equipos.
 
+## Licencias del conductor en la ficha del trabajador
+
+**Requisito futuro aprobado. Pendiente de implementación antes del sellado definitivo de R-PREV-05.** Centralizar las licencias y sus vencimientos en la ficha del trabajador. Distinguir el tipo de licencia, su número como texto, clase y fecha de vencimiento. Mantener separados los antecedentes municipales e internos, sin deducir los datos de uno a partir del otro.
+
+1. Confirmar con SEGEA qué datos corresponden a cada tipo, las clases aplicables y el tratamiento de registros incompletos. Conservar los permisos administrativos de registro y actualización.
+2. Al identificar inequívocamente al conductor, reutilizar los datos autorizados de su ficha sin pedir su transcripción. El nombre por sí solo no acredita la vinculación. Mantener separados al trabajador autenticado, al conductor y al validador. Al cambiar de conductor, desvincular los datos del anterior.
+3. Antes de habilitar el sellado, verificar identidad, permisos, vigencia y procedencia. Conservar en cada inspección la evidencia histórica autorizada que se utilizó, con su fecha de captura y referencia de origen. Las renovaciones posteriores no deben modificarla. No reconstruir antecedentes ausentes ni introducir rechazos automáticos sin reglas confirmadas.
+
+El ensayo de desarrollo mantiene la captura manual de datos ficticios. Este requisito no amplía los permisos del perfil ni acredita una firma.
+
 ## Permisos efectivos en el móvil
 
 La sesión debe estar activa. El inspector aparece en el código aunque no figuraba en los tres perfiles originales. La matriz se refiere a los flujos móviles habituales.

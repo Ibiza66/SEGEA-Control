@@ -4,6 +4,7 @@ import { Button, VehicleChecklistView } from "../components/checklist/VehicleChe
 import { getCurrentUser } from "../services/auth.service";
 import type { Vehicle } from "../types/Vehicle";
 import { trialVehicle } from "./trialVehicle";
+import { TrialFields } from "./TrialFieldsPanel";
 import { openTrial, options, physicalControls, sections } from "./trialDraft";
 
 type Trial = Awaited<ReturnType<typeof openTrial>>;
@@ -68,6 +69,8 @@ export default function TrialEntry({ vehicle }: { vehicle: Vehicle }) {
     } else close();
   }
   const form = {
+    header: <TrialFields trial={trial} close={close} />,
+    footer: <TrialFields trial={trial} close={close} footer />,
     options, sections, physicalControls, storePhoto: trial.storePhoto,
     title: "ENSAYO · " + vehicle.patente, reviewTitle: "ENSAYO · Revisión",
     exit: "Salir del ensayo", progress: "Progreso del borrador", special: "¿Aplica en este ensayo?",

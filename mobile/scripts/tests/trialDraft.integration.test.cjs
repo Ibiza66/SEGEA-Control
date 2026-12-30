@@ -335,6 +335,7 @@ test("Ensayo · producción no exporta una apertura de prueba ejecutable", () =>
     global.__DEV__ = false;
     delete require.cache[path];
     assert.equal(require(path).openTrialDraft, undefined);
+    assert.equal(require(path).writeTrialForm, undefined);
   } finally {
     global.__DEV__ = true;
     require.cache[path] = previous;
@@ -355,4 +356,206 @@ test("Ensayo · PNG persistente y retirada explícita sin eliminar los archivos"
   await settle(restored);
   assert.deepEqual(original(await open()).fotos, []);
   assert.ok(files.has(png) && files.has(uri));
+});
+
+const { warning, formatEntry, fuelLevels } = require("../../src/dev/trialFields.ts");
+
+for (const key of ["fecha", "gases", "vence1", "vence2", "municipal", "interna", "hora"]) {
+  test("Entrada numérica · escritura, pegado, corrección y borrado de " + key, () => {
+    const time = key === "hora";
+    const digits = time ? "0905" : "29022028";
+    const expected = time ? "09:05" : "29-02-2028";
+    let value = "";
+    for (const digit of digits) value = formatEntry(key, value, value + digit);
+    assert.equal(value, expected);
+    assert.equal(formatEntry(key, "", digits), expected);
+    assert.equal(formatEntry(key, "", expected), expected);
+    assert.equal(warning(key, value), undefined);
+    const partial = formatEntry(key, value, value.slice(0, 1) + value.slice(2));
+    assert.equal(partial, time ? "0:05" : "2-02-2028");
+    assert.ok(warning(key, partial));
+    assert.equal(formatEntry(key, partial, expected), expected);
+    for (let n = 0; n < digits.length; n++) value = formatEntry(key, value, value.slice(0, -1));
+    assert.equal(value, "");
+    for (const invalid of time ? ["2400", "0160", "12345"] : ["29022027", "31042028", "010120280"]) {
+      assert.ok(warning(key, formatEntry(key, "", invalid)));
+    }
+    assert.equal(formatEntry("licencia", "", "001234"), "001234");
+  });
+}
+
+test("Combustible · escala experimental, lectura anterior independiente y opción sin indicar", async () => {
+  const trial = await open();
+  assert.deepEqual(fuelLevels, ["E", "1/4", "1/2", "3/4", "F"]);
+  trial.setField("combustible", "1/2");
+  await settle(trial);
+  assert.equal((await open()).fields.nivelCombustible, undefined);
+  for (const level of [...fuelLevels, ""]) {
+    trial.setField("nivelCombustible", level);
+    await settle(trial);
+    const restored = await open();
+    assert.equal(restored.fields.combustible, "1/2");
+    assert.equal(restored.fields.nivelCombustible, level || undefined);
+  }
+  assert.throws(() => trial.setField("nivelCombustible", "50%"));
+  assert.equal((await open("2")).fields.nivelCombustible, undefined);
+});
+
+test("Combustible · conserva texto libre anterior y limpia el nivel al reiniciar", async () => {
+  const trial = await open();
+  trial.setField("combustible", "  cerca de F  ");
+  trial.setField("nivelCombustible", "E");
+  await settle(trial);
+  const restored = await open();
+  assert.equal(restored.fields.combustible, "  cerca de F  ");
+  assert.equal(restored.fields.nivelCombustible, "E");
+  restored.send({ type: "review" });
+  resetReviewed(restored);
+  await settle(restored);
+  assert.equal((await open()).fields.nivelCombustible, undefined);
+});
+
+test("Ficha de ensayo · no restaura campos trasladados entre vehículos aunque el control local coincida", async () => {
+  const first = await open();
+  first.setField("observaciones", "de la primera ficha");
+  await settle(first);
+  await open("2");
+  const data = JSON.parse(await db.getItem(key));
+  data.registros[1].formulario = data.registros[0].formulario;
+  const payload = JSON.stringify(data.registros);
+  let hash = 2166136261;
+  for (let i = 0; i < payload.length; i++) hash = Math.imul(hash ^ payload.charCodeAt(i), 16777619);
+  data.control = hash >>> 0;
+  const raw = JSON.stringify(data);
+  await db.setItem(key, raw);
+  await assert.rejects(open("2"), /historial/);
+  assert.equal(await db.getItem(key), raw);
+});
+
+test("Ficha de ensayo · proyecta solo datos de referencia y no reconstruye el pasado al reabrir", async () => {
+  const v = { ...vehicles[0], kilometraje: 1000, kilometrajeProximaMantencion: 1600,
+    fechaUltimaMantencion: "2025-10-01", revisionTecnica: "2028-02", precisionRevisionTecnica: "mensual",
+    documentos: { completos: true, permisoVigenteHasta: "2027-03-31", soapVigenteHasta: "2027-04-01",
+      extintores: [{ id: "A", ubicacion: "Cabina", vigenteHasta: "2027-10-31" }, { id: "B", ubicacion: "Pick-up" }] } };
+  await db.setItem("vehicles", JSON.stringify([v]));
+  const trial = await open();
+  assert.equal(trial.reference.lectura, 1000);
+  assert.equal(trial.reference.objetivo, 1600);
+  assert.equal(trial.reference.ultima, v.fechaUltimaMantencion);
+  assert.equal(trial.reference.revision.fechaDocumental, "2028-02-29");
+  assert.deepEqual(JSON.parse(JSON.stringify(trial.reference.documentos)), v.documentos);
+  assert.equal(trial.identity.vehicle.patente, v.patente);
+  assert.equal(trial.fields.kilometraje, undefined);
+  assert.equal(trial.fields.fecha, undefined);
+  assert.equal(trial.fields.hora, undefined);
+  assert.equal(trial.fields.conductor, "pendiente");
+  const created = trial.identity.vehicle.capturedAt;
+  trial.setField("kilometraje", "001105");
+  await settle(trial);
+  const raw = await db.getItem(key);
+  await db.setItem("vehicles", JSON.stringify([{ ...v, kilometraje: 1150, documentos: undefined }]));
+  const resumed = await open();
+  assert.equal(resumed.identity.vehicle.capturedAt, created);
+  assert.equal(resumed.reference.lectura, 1150);
+  assert.equal(resumed.reference.documentos.soapVigenteHasta, undefined);
+  assert.equal(resumed.fields.kilometraje, "001105");
+  assert.equal(await db.getItem(key), raw);
+});
+
+test("Ficha de ensayo · los campos conservan fotos, observaciones y procedencia entre escrituras", async () => {
+  const trial = await open();
+  answer(trial);
+  note(trial, "nota G26");
+  const uri = trial.storePhoto(original(trial), source);
+  trial.send({ type: "photos", original: original(trial), id, values: [uri] });
+  trial.send({ type: "physical", original: original(trial), id, key: "parabrisasQuebrado", value: false });
+  await settle(trial);
+  const before = await storage.openTrialDraft("1");
+  const data = { fecha: "29-02-2028", hora: "00:00", conductor: "otro", nombre: "Prueba", licencia: "001-A",
+    municipal: "01-01-2030", interna: "02-02-2030", gases: "03-03-2030", faena1: "A", vence1: "04-04-2030",
+    faena2: "B", vence2: "05-05-2030", abolladura: "derecha", rotura: "izquierda", rayon: "puerta",
+    combustible: "E", observaciones: "general" };
+  for (const [k, value] of Object.entries(data)) trial.setField(k, value);
+  await settle(trial);
+  const saved = await storage.openTrialDraft("1");
+  assert.deepEqual(saved.copia, before.copia);
+  assert.ok(Object.isFrozen(saved.formulario.datos));
+  assert.deepEqual(saved.formulario.datos, data);
+  const resumed = await open();
+  note(resumed, "nota corregida");
+  resumed.send({ type: "physical", original: original(resumed), id, key: "parabrisasQuebrado", value: true });
+  await settle(resumed);
+  assert.deepEqual((await open()).fields, data);
+  assert.deepEqual((await open("2")).fields, { conductor: "pendiente" });
+});
+
+test("Ficha de ensayo · no arrastra la licencia o el vencimiento a otra identidad", async () => {
+  const trial = await open();
+  trial.setField("conductor", "trabajador");
+  trial.setField("licencia", "001");
+  trial.setField("conductor", "otro");
+  assert.equal(trial.fields.licencia, undefined);
+  trial.setField("nombre", "A");
+  trial.setField("interna", "02-01-2030");
+  trial.setField("nombre", "B");
+  trial.setField("faena1", "A");
+  trial.setField("vence1", "01-01-2030");
+  trial.setField("faena1", "B");
+  await settle(trial);
+  assert.deepEqual((await open()).fields, { conductor: "otro", nombre: "B", faena1: "B" });
+});
+
+test("Ficha de ensayo · distingue texto parcial, fechas civiles, hora y lectura sin inventar datos", () => {
+  for (const v of ["29-02-2027","31-04-2030","2027-01-01","0"]) assert.ok(warning("fecha", v));
+  for (const v of ["24:00","12:60","12"]) assert.ok(warning("hora", v));
+  for (const v of ["","29-02-2028"]) assert.equal(warning("gases", v), undefined);
+  assert.equal(warning("hora","00:00"), undefined);
+  assert.equal(warning("kilometraje","0"), undefined);
+  assert.ok(warning("kilometraje","-1"));
+});
+
+test("Ficha de ensayo · rechaza atribución de firmas, sustituciones de ficha y referencias ajenas", async () => {
+  const trial = await open();
+  const row = await storage.openTrialDraft("1");
+  for (const field of ["firma","validador","trabajador","vehiculo","patente","soap","__proto__","nombre","licencia"]) {
+    await assert.rejects(storage.writeTrialForm(row, { key: field, value: "ajeno" }));
+  }
+  await assert.rejects(storage.writeTrialForm(row, { key: "conductor", value: "administrador" }));
+  await assert.rejects(storage.writeTrialForm({ ...row }, "reset"));
+  assert.deepEqual(trial.fields, { conductor: "pendiente" });
+});
+
+test("Ficha de ensayo · concurrencia, sesión anterior y reinicio de una sola revisión", async () => {
+  const a = await open(), b = await open();
+  a.setField("observaciones","nueva");
+  await settle(a);
+  b.setField("observaciones","obsoleta");
+  await settle(b,"error");
+  assert.equal((await open()).fields.observaciones,"nueva");
+  await login();
+  assert.throws(() => a.setField("observaciones","otra sesión"));
+  const active = await open();
+  answer(active);
+  await settle(active);
+  active.send({type:"review"});
+  resetReviewed(active);
+  await settle(active);
+  const clean = await open();
+  assert.deepEqual(clean.fields, { conductor: "pendiente" });
+  assert.equal(clean.state.answers.size,0);
+});
+
+test("Ficha de ensayo · fallo de escritura y reintento sin perder los campos ni duplicar registros", async () => {
+  const trial = await open();
+  const set = db.setItem;
+  db.setItem = async () => { throw Error(); };
+  try {
+    trial.setField("observaciones","nota");
+    await settle(trial,"error");
+  } finally { db.setItem = set; }
+  assert.equal((await open()).fields.observaciones, undefined);
+  await trial.retry();
+  await settle(trial);
+  assert.equal((await open()).fields.observaciones,"nota");
+  assert.equal(JSON.parse(await db.getItem(key)).registros.length,1);
 });

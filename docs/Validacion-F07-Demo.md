@@ -1,5 +1,40 @@
 # F07 · Validación agrupada del checklist R-PREV-05 v.7 en Android
 
+## Intervenciones 4 y 5 · Validación física y ajustes posteriores
+
+Constanza confirmó en Android los campos adicionales, el cambio de conductor, la independencia de las acreditaciones, la persistencia y el reinicio. Los controles de formato automático y la escala experimental se incorporaron después de esa comprobación.
+
+### Ajustes comprobados en Android
+
+Constanza confirmó resultados satisfactorios en los siguientes escenarios del ensayo autenticado.
+
+- [x] Inserción automática de separadores en fechas y horas.
+- [x] Detección de valores inválidos y corrección de los datos.
+- [x] Funcionamiento visual del selector de combustible y conservación de la lectura anterior.
+
+La escala de combustible sigue siendo experimental. Quedan abiertas las decisiones sobre obligatoriedad, acreditaciones, licencias, daños, responsable, validador y firmas.
+
+### Variantes adicionales pendientes de comprobación específica
+
+Las casillas abiertas incluyen pasos de preparación ya comprobados. Solo se marcarán completas cuando se confirmen todas sus variantes.
+
+- [ ] Usar el ensayo autenticado. En fecha de inspección, gases, ambos vencimientos de faena y las dos licencias comprobar teclado numérico y escritura de 29022028 como 29-02-2028. Editar el día y mes, pegar una fecha, borrar hasta dejar el campo vacío y verificar el aviso con 29022027.
+- [ ] Escribir 0905 y 0000 en hora. Verificar 09:05 y 00:00, corregir minutos, borrar y probar 2400 y 1260. Confirmar que el número de licencia mantiene sus ceros iniciales sin separadores añadidos.
+- [ ] Si existe un borrador con lectura libre anterior, comprobar que aparece literalmente y no preselecciona un nivel. Ensayar E, 1/4, 1/2, 3/4, F y Sin indicar. Distinguir E de la ausencia de lectura. Revisar el indicador y el texto con fuente ampliada.
+- [ ] Guardar, revisar, reabrir y cambiar de vehículo. Comprobar que el selector y las fechas pertenecen al borrador correcto y que cambiar o quitar el nivel no borra el texto anterior. Probar el reinicio solo en un borrador de prueba prescindible.
+
+### Recorrido inicial de referencia
+
+Usar el [inicio con Expo Go](#abrir-en-expo-go), pasos 1 a 4. Entrar con la cuenta de trabajador de prueba. Desde Check-in manual, abrir Toyota Hilux AA-BB-11 y **Ensayo · Borrador local v.7**. Usar exclusivamente nombres, licencias y datos ficticios. No pulsar Iniciar Check-in para esta ronda. Registrar dispositivo, versiones, resultado y cualquier incidencia sin adjuntar información personal.
+
+- [ ] Abrir un borrador anterior si está disponible. Verificar que conserva las respuestas y que los campos adicionales no se completaron retroactivamente. Comparar patente, trabajador, creación del borrador y lectura de ficha. La lectura observada y la fecha y hora declaradas deben poder quedar vacías.
+- [ ] Desplegar mantención y documentación. Contrastar última mantención, próximo kilometraje, permiso, SOAP, revisión técnica y unidades de extintor con los datos disponibles. Comprobar el tratamiento de ausencias y la distinción entre fecha diaria y mes de revisión técnica. No modificar la ficha para preparar datos.
+- [ ] Probar fecha 29-02-2027 y corregir a 29-02-2028. Probar 24:00 y 00:00. Registrar una lectura de prueba, emisión de gases y dos faenas con vencimientos diferentes. Cambiar la primera y comprobar que solo se retira su fecha.
+- [ ] Comprobar que el conductor empieza sin elegir. Elegir **Soy el conductor**, escribir una licencia ficticia con ceros iniciales y sus vencimientos. Cancelar y luego confirmar el cambio a **Otra persona**. Verificar que se retiran las licencias anteriores. Cambiar el nombre y comprobar la desvinculación. No debe aparecer un validador ni una firma automática.
+- [ ] En G26 añadir respuesta, nota, foto y verificación. Al final del formulario describir daños, combustible y observaciones generales. Revisar los paneles en lectura, volver a editar y comprobar que la nota general no sustituye a la de G26. Revisar teclado, legibilidad, desplazamiento y accesibilidad.
+- [ ] Esperar **Guardado local**, reiniciar Expo Go y comprobar la recuperación. Abrir Ford Ranger CC-DD-22 y verificar el aislamiento. Regresar al Toyota, cancelar el reinicio y luego confirmarlo solo en el borrador de prueba. Verificar que se limpien declaraciones y respuestas sin perder la identidad ni modificar el Ford, el odómetro, las inspecciones o las tareas.
+- [ ] Confirmar que la demo en memoria sigue separada y que el acceso habitual mantiene los 13 puntos. Salir sin enviar. Registrar cualquier escenario no reproducido como pendiente.
+
 ## Intervenciones 1 a 3 · Resultados en Android
 
 El 30/12/2026 Constanza confirmó resultados satisfactorios en los escenarios realizados con la interfaz compartida y el ensayo autenticado.
