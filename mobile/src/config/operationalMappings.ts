@@ -1,9 +1,12 @@
 import { checklistCatalog, PROVISIONAL_REFERENCE } from "./checklistCatalog";
+import { rPrev05Mapping } from "./physicalEvidence";
 import { isLegacyInspection } from "../utils/inspectionPermissions";
 import type { ChecklistReference } from "../types/ChecklistTemplate";
 import type { Inspection } from "../types/Inspection";
 import type { evaluateOperationalConditions, OperationalEvidence } from "../services/operationalEvaluation.service";
 import type { VehicleDocuments } from "../services/vehicleDocuments";
+
+export { rPrev05Mapping };
 
 // El motor solo aporta los nombres de las causas en compilación. Este catálogo
 // describe fuentes, nunca interpreta respuestas ni decide la salida a terreno.
@@ -61,10 +64,6 @@ const evidence = {
 // Las versiones publicadas se conservan. Una revisión requiere otra entrada.
 export const provisionalMapping = Object.freeze({
   plantilla: PROVISIONAL_REFERENCE, versionCorrespondencias: "f07-provisional-1",
-});
-export const rPrev05Mapping = Object.freeze({
-  plantilla: Object.freeze({ codigo: "R-PREV-05", version: "7" }),
-  versionCorrespondencias: "f07-rprev05-v7-1",
 });
 
 function link(causa: Cause, estado: Status, ...complementos: Requirement[]): Link {

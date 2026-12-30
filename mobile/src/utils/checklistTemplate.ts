@@ -1,4 +1,5 @@
 import { isCivilDate } from "../services/technicalInspection.service";
+import { physicalFields, validatePhysicalFields } from "../config/physicalEvidence";
 import type {
   Applicability, ChecklistAnswer, ChecklistOption, ChecklistQuestion, ChecklistReference,
   ChecklistSnapshot, ChecklistSubmission, ChecklistTemplate, ChecklistProgress, QuestionRule,
@@ -204,7 +205,8 @@ export function createChecklistCatalog(templates: readonly ChecklistTemplate[]) 
         requireValid(question, "Pregunta duplicada o ajena a la sección.");
         pending.delete(answer.itemId);
         const motivos: string[] = [];
-        const copy = copyAnswer(answer, question, template.opciones, motivos);
+        const optional = answer.complementos === undefined ? [] : physicalFields(ref, section.id, question.id);
+        const copy = copyAnswer(answer, question, template.opciones, motivos, optional);
         respondidas++;
         if (motivos.length) faltantes.push(Object.freeze({ itemId: question.id, motivos: Object.freeze(motivos) }));
         return copy;
@@ -284,7 +286,7 @@ export function createChecklistCatalog(templates: readonly ChecklistTemplate[]) 
 }
 
 function copyAnswer(answer: ChecklistAnswer, question: ChecklistQuestion, options: readonly ChecklistOption[],
-  missing: string[]): ChecklistAnswer {
+  missing: string[], optional: ReturnType<typeof physicalFields>): ChecklistAnswer {
   const option = options.find(o => o.condicion === answer.condicion);
   requireValid(option && answer.item === question.nombre && answer.criticidad === question.criticidad &&
     answer.cumple === option.cumple, "Respuesta incompatible con la pregunta o versión.");
@@ -314,9 +316,10 @@ function copyAnswer(answer: ChecklistAnswer, question: ChecklistQuestion, option
   }
   if (confirmed?.fotografia && !answer.foto?.trim() && !answer.fotos?.length) missing.push("fotografia");
 
-  const fields = new Map(confirmed?.campos.map(field => [field.id, field.tipo]));
+  const physical = rule?.estado === "pendiente" && optional.length > 0;
+  const fields = new Map((physical ? optional : confirmed?.campos)?.map(field => [field.id, field.tipo]));
   if (answer.complementos !== undefined) {
-    requireValid(confirmed, "Campos complementarios sin configuración.");
+    requireValid(confirmed || physical, "Campos complementarios sin configuración.");
     list(answer.complementos, true);
   }
   const values = answer.complementos?.map(field => {
@@ -331,7 +334,8 @@ function copyAnswer(answer: ChecklistAnswer, question: ChecklistQuestion, option
     if (typeof value === "string" && !value.trim()) missing.push("campo:" + field.id);
     return Object.freeze({ ...field });
   });
-  for (const id of fields.keys()) missing.push("campo:" + id);
+  if (physical) validatePhysicalFields(answer);
+  else for (const id of fields.keys()) missing.push("campo:" + id);
   return Object.freeze({
     ...answer,
     ...(answer.fotos && { fotos: Object.freeze([...answer.fotos]) }),

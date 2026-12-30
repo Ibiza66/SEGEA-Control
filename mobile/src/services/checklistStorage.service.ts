@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { checklistCatalog } from "../config/checklistCatalog";
+import { assertPhysicalOrigin, physicalAnswers, physicalFields, rPrev05Mapping, type PhysicalObservation } from "../config/physicalEvidence";
 import type { ChecklistReference, ChecklistSnapshot, ChecklistSubmission } from "../types/ChecklistTemplate";
 import type { Inspection, InspectionVehicleIdentity } from "../types/Inspection";
 import { isStoredInstant } from "../utils/dateFormatting";
@@ -91,6 +92,7 @@ function restore(ctx: Pick<Context, "owner" | "verify">, raw: string | null): St
       const copia = row.estado === "sellado"
         ? archived.snapshot(references, envio)
         : archived.copyDraft(references, envio);
+      assertPhysicalOrigin(physicalAnswers(copia.envio), row);
       const record = Object.freeze({
         id: row.id, revision: row.revision, estado: row.estado, trabajadorId: ctx.owner,
         trabajadorNombre: row.trabajadorNombre, vehiculo, copia,
@@ -169,6 +171,7 @@ export async function createChecklistDraft(id: string, vehicleId: string,
   references: readonly ChecklistReference[], draft: ChecklistSubmission) {
   const ctx = context();
   const copy = checklistCatalog.copyDraft(references, draft);
+  check(!physicalAnswers(copy.envio).length);
   return persist(ctx, id, vehicleId, copy, "borrador");
 }
 
@@ -183,8 +186,57 @@ function editing(previous: StoredChecklist) {
 
 export async function updateChecklistDraft(previous: StoredChecklist, draft: ChecklistSubmission) {
   const ctx = editing(previous);
-  const copy = checklistCatalog.copyDraft([previous.copia.plantilla.referencia], draft);
+  const refs = [previous.copia.plantilla.referencia];
+  let copy = checklistCatalog.copyDraft(refs, draft);
+  // La edición general solo puede conservar el detalle ya acreditado. Cambiar
+  // la condición o retirar la pregunta rompe el vínculo incluso si luego vuelve.
+  const current = new Map(physicalAnswers(previous.copia.envio).map(a => [a.itemId, a]));
+  for (const answer of physicalAnswers(copy.envio)) {
+    check(JSON.stringify(answer.complementos) === JSON.stringify(current.get(answer.itemId)?.complementos));
+  }
+  if (current.size) {
+    const secciones = copy.envio.secciones.map(section => ({
+      ...section,
+      respuestas: section.respuestas.map(answer => {
+        const prior = current.get(answer.itemId);
+        return prior && prior.condicion === answer.condicion
+          ? { ...answer, complementos: prior.complementos } : answer;
+      }),
+    }));
+    copy = checklistCatalog.copyDraft(refs, { ...copy.envio, secciones });
+  }
   return persist(ctx, previous.id, previous.vehiculo.vehicleId, copy, "borrador", previous);
+}
+
+// Reemplazo explícito por pregunta. Una lista vacía retira las observaciones
+// del borrador, sin modificar la respuesta, las fotografías ni la copia anterior.
+export async function recordPhysicalEvidence(previous: StoredChecklist, itemId: string,
+  observations: readonly PhysicalObservation[]) {
+  const ctx = editing(previous);
+  const { envio } = previous.copia;
+  const answer = envio.secciones.find(s => s.seccionId === "general")?.respuestas.find(a => a.itemId === itemId);
+  const fields = physicalFields(envio.referencia, "general", itemId);
+  check(answer && fields.length && Array.isArray(observations));
+  const replacement = { ...answer };
+  if (observations.length) {
+    replacement.complementos = [
+      { id: "vehicleId", valor: previous.vehiculo.vehicleId },
+      { id: "condicionOriginal", valor: answer.condicion },
+      { id: "versionCorrespondencias", valor: rPrev05Mapping.versionCorrespondencias },
+      { id: "borradorId", valor: previous.id },
+      { id: "trabajadorId", valor: previous.trabajadorId },
+      { id: "revisionCaptura", valor: previous.revision + 1 },
+      { id: "instanteIdentidad", valor: previous.vehiculo.capturedAt },
+      ...observations.map(({ id, valor }) => {
+        check(typeof id === "string" && typeof valor === "boolean");
+        return { id: itemId + "." + id, valor };
+      }),
+    ];
+  } else delete replacement.complementos;
+  const refs = [envio.referencia];
+  const next = checklistCatalog.replaceAnswer(refs, envio, "general", itemId, replacement);
+  return persist(ctx, previous.id, previous.vehiculo.vehicleId,
+    checklistCatalog.copyDraft(refs, next), "borrador", previous);
 }
 
 // Sellar únicamente la revisión guardada. No se aceptan respuestas ni identidades externas.

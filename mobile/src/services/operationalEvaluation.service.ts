@@ -1,5 +1,7 @@
 import { sameDocumentInstant, santiagoDay, storedDocumentEvidence, validDocumentLink } from "./vehicleDocuments";
 import { checklistCatalog } from "../config/checklistCatalog";
+import { assertPhysicalOrigin, physicalAnswers } from "../config/physicalEvidence";
+import type { StoredChecklist } from "./checklistStorage.service";
 import { historicalMapping, resolveMapping, rPrev05Mapping } from "../config/operationalMappings";
 import type { ChecklistSubmission } from "../types/ChecklistTemplate";
 import { assertChecklistContract } from "./inspectionChecklist";
@@ -45,6 +47,8 @@ export type OperationalDraft = Readonly<Pick<Inspection,
     versionChecklist: string;
     versionCorrespondencias: string;
     envio: ChecklistSubmission;
+    // Copia autorizada de la revisión que aporta los detalles físicos.
+    borrador?: StoredChecklist;
   }>;
 
 function defect(value: unknown): Finding {
@@ -206,15 +210,31 @@ export function evaluateOperationalConditions(row: Inspection | OperationalDraft
   const draft = "envio" in row;
   const mapping = draft ? inspectDraft(row) : historicalMapping(row);
   if (!draft) {
-    requireCompatible(!("versionMotor" in row) &&
+    requireCompatible(!("versionMotor" in row) && !("borrador" in row) &&
       (row.versionChecklist === undefined || row.versionChecklist === VEHICLE_CHECKLIST_VERSION) &&
       (row.versionReglas === undefined || row.versionReglas === "1.0-provisional"));
     if (mapping || row.vinculoChecklist !== undefined) assertChecklistContract(row);
   }
   const identity = row.identidadVehicular;
+  const observations = draft ? physicalAnswers(row.envio) : [];
+  let referenceTime = row.evidenciaRevisionTecnica?.fechaEvaluacion;
+  // Un envío sin complementos también puede estar omitiendo detalles guardados.
+  // Solo los diagnósticos sin borrador ni detalles admiten el contrato anterior.
+  if (draft && ("borrador" in row || observations.length > 0)) {
+    const original = row.borrador;
+    requireCompatible(original && original.estado === "borrador" &&
+      validId(original.id) && validId(original.trabajadorId) && validId(original.trabajadorNombre) &&
+      Number.isSafeInteger(original.revision) && original.revision > 0 &&
+      validIdentityFields(original.vehiculo, row.vehicleId) && isStoredInstant(original.vehiculo.capturedAt) &&
+      original.copia &&
+      JSON.stringify(original.copia.plantilla) === JSON.stringify(checklistCatalog.resolve([row.envio.referencia])) &&
+      JSON.stringify(original.copia.envio) === JSON.stringify(row.envio));
+    assertPhysicalOrigin(observations, original);
+    // La identidad del borrador se captura al crearlo, independientemente de F05.
+    referenceTime = original.vehiculo.capturedAt;
+  }
   const verified = draft
-    ? validIdentityFields(identity, row.vehicleId) &&
-      sameDocumentInstant(identity.capturedAt, row.evidenciaRevisionTecnica?.fechaEvaluacion)
+    ? validIdentityFields(identity, row.vehicleId) && sameDocumentInstant(identity.capturedAt, referenceTime)
     : validStoredIdentity(row);
   const identidad = identity === undefined ? "sin_captura" : verified ? "verificada" : "inconsistente";
   // Una referencia explícita a otra ficha impide atribuir el envío al vehículo.
@@ -234,11 +254,17 @@ export function evaluateOperationalConditions(row: Inspection | OperationalDraft
     source: "lucesQuemadas" | "parabrisasQuebrado" | "aireAcondicionadoMalo"): Finding {
     const value = extra?.[source];
     if (!draft) return defect(value);
-    if (!mapping || !physicalDayMatches || value !== true) return "pendiente";
+    if (!mapping || !context) return "pendiente";
     const sources: readonly string[] = mapping.causas[cause].fuentes;
-    const confirmed = sources.includes(source) && mapping.preguntas.some(q => q.operacional?.causa === cause &&
-      q.operacional.estado === "confirmada" && q.aplicabilidad === "fija");
-    return confirmed ? "critico" : "pendiente";
+    const field = cause === "luces" ? "luzQuemada" : source;
+    const linked = mapping.preguntas.filter(q => q.seccionId === "general" && q.aplicabilidad === "fija" &&
+      q.operacional?.estado === "confirmada" && q.operacional.causa === cause);
+    if (!sources.includes(source) || !linked.length) return "pendiente";
+    // Una observación parcial no descarta una falla independiente ya acreditada.
+    if (physicalDayMatches && value === true) return "critico";
+    const failure = observations.some(answer => linked.some(q => q.preguntaId === answer.itemId) &&
+      answer.complementos?.some(entry => entry.id === answer.itemId + "." + field && entry.valor === true));
+    return failure && verified ? "critico" : "pendiente";
   }
   const reglas = {
     ...documentRules(temporal ?? row, context, docs),

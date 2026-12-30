@@ -8,6 +8,37 @@
 - Estado: etapa abierta. Continuar desde los hallazgos F05 a F13 sin reiniciar el desarrollo ni cambiar la numeración histórica.
 - Referencias: [estado del proyecto](README.md), [roadmap](docs/06-Roadmap.md) y [casos de uso](docs/05-CasosDeUso.md).
 
+## F07 · Séptimo bloque desde 99e75f4 · Evidencias físicas en borradores v.7
+
+**Revisión técnica definitiva aprobada.** D01, D02 y D03 se revisaron conjuntamente. Pasaron de nuevo 1.232 casos por zona en America/Santiago, UTC y Asia/Tokyo (3.696 ejecuciones). En comprobaciones adicionales con almacenamiento simulado se admitieron las nueve revisiones con sus envíos correspondientes, incluida la inicial sin detalles, y se rechazaron los 72 cruces incompatibles. También se repitieron las 256 combinaciones de conservación y omisión descritas abajo. Se verificó que una edición independiente conserva la evidencia y que la corrección impide reinsertarla desde otra revisión. Sin activación empresarial ni validación física. F07 integral y M5.7.6.6.7.4 permanecen abiertas.
+
+**D03 corregido y verificado.** El motor omitía el contraste al desaparecer el último complemento del envío. Ahora, si se proporciona un borrador, comprueba su estado, autoría, revisión, vehículo, instante de identidad, plantilla y envío completo, aunque no haya detalles. Rechaza las discrepancias antes de evaluar. No permite presentar un borrador sin envío como inspección anterior. Se mantiene el diagnóstico previo sin borrador ni complementos y se admite una copia legítima vacía. El motor no determina por sí solo si hay una revisión posterior en almacenamiento.
+
+**Validación tras D03.** Cinco de las once regresiones nuevas reprodujeron fallos antes del cambio. Se ampliaron las comprobaciones de campos ausentes y vacíos. Pasaron los 1.232 casos en America/Santiago, UTC y Asia/Tokyo, con 3.696 ejecuciones satisfactorias. En una comprobación adicional de las ocho preguntas con detalle, el envío íntegro conservó las tres causas críticas y se rechazaron las 255 combinaciones con omisiones. TypeScript y ESLint local sin errores ni advertencias. ESLint general sin errores y con nueve advertencias previas. `git diff --check` sin errores. Sin pruebas físicas.
+
+**D01 corregido y verificado.** La creación y la edición general permitían importar detalles de otro borrador o reinsertar los descartados. Solo la captura específica puede incorporarlos o sustituirlos. Cada detalle identifica al trabajador, borrador, revisión de captura, vehículo, instante de identidad, versión de correspondencias, pregunta y condición. La edición general conserva el detalle vigente si la condición no cambia, incluso si el consumidor lo omite. Retirar la respuesta, cambiar de condición sin arrastrar complementos o retirar expresamente el detalle rompe el vínculo. Se rechazan sustituciones y referencias incompatibles. La restauración contrasta los campos con el registro. Tras una pérdida de confirmación corresponde releer la revisión guardada antes de continuar.
+
+**D02 corregido y verificado.** Para evaluar estos detalles se requiere la copia autorizada del borrador junto con el envío. Se contrasta la plantilla, el envío y la procedencia de cada complemento. La identidad utiliza `sameDocumentInstant` contra la captura del vehículo del borrador, sin exigir ni inventar una fecha F05. Un instante ausente, inválido, sin zona o diferente impide atribuir la falla a partir del detalle. Las representaciones equivalentes son válidas y las causas independientes conservan su evaluación.
+
+**Validación tras D01 y D02.** Nueve de las diez pruebas iniciales fallaron antes del ajuste. Se añadieron cuatro comprobaciones transversales de restauración, sesión, plantilla e identidad. Las 14 pasaron junto con los 1.207 casos previos en America/Santiago, UTC y Asia/Tokyo. Total de 1.221 casos y 3.663 ejecuciones satisfactorias. TypeScript, ESLint de los archivos y `git diff --check` sin errores. ESLint general con nueve advertencias previas. Sin validación física.
+
+**Límites.** El diagnóstico puro compara la revisión entregada y no consulta si existe una más reciente. El consumidor debe cargar la copia autorizada vigente. No se migran detalles experimentales sin procedencia comprobable. Si la restauración no puede verificarlos, conserva el almacenamiento y rechaza la lectura. AsyncStorage no autentica ediciones coordinadas ni ofrece transacciones entre colecciones.
+
+**Validación automatizada.** Pasaron 16 pruebas nuevas de integración y las 1.191 anteriores en America/Santiago, UTC y Asia/Tokyo. Total de 1.207 casos distintos y 3.621 ejecuciones satisfactorias. Se verificaron las ocho preguntas, fallas simultáneas, valores falsos, persistencia y restauración simuladas, correcciones, referencias incompatibles, concurrencia y reingreso. TypeScript y ESLint local sin errores ni advertencias. ESLint general sin errores, con nueve advertencias previas. `git diff --check` sin errores.
+
+**Alcance aprobado.** El servicio de almacenamiento incorpora `recordPhysicalEvidence` para reemplazar el detalle de una respuesta en un borrador propio vigente. Una lista vacía retira ese detalle. La copia conserva la respuesta original, sus fotografías y observaciones. Los campos opcionales registran el vehículo, la condición original, la versión de correspondencias y valores booleanos identificados por pregunta. La ausencia de un valor se distingue de un falso explícito.
+
+| Pregunta | Evidencia específica | Distinción |
+|---|---|---|
+| G01 a G05 | Luz quemada por pregunta | Una falla genérica no identifica una luz quemada |
+| G06 | Luz de retroceso quemada | La falla de la alarma sonora se registra aparte |
+| G26 | Rotura de parabrisas | Otros defectos no acreditan rotura |
+| G27 | Aire acondicionado en mal estado | La calefacción se registra aparte |
+
+**Integridad.** El catálogo valida tipos, duplicados, referencias y coherencia de los complementos. Se rechazan detalles físicos en una respuesta «No Aplica» y fallas explícitas junto a «Bueno» sin definir qué preguntas admiten cada opción. El servicio reutiliza las verificaciones de sesión, vehículo y revisión, y restaura las copias inmutables. El diagnóstico técnico exige identidad vehicular compatible para usar el detalle. Una falla explícita independiente ya acreditada conserva prioridad. Un falso aislado no demuestra cumplimiento global.
+
+**Pendientes.** No se alteraron el formulario original, el Check-in productivo, el checklist provisional ni las inspecciones anteriores. No se habilitaron el sellado empresarial, la autorización operacional ni la captura visible. Los borradores se actualizan por revisión y no constituyen un historial de todas las ediciones. Siguen pendientes los requisitos de cierre, neumáticos, frenos, refrigerante y estado general. Se mantienen las limitaciones de AsyncStorage documentadas abajo. Sin pruebas físicas. F07 y M5.7.6.6.7.4 siguen abiertas.
+
 ## F07 · Séptimo bloque desde 39f995c · Motor versionado aprobado técnicamente
 
 **Revisión definitiva aprobada.** Se repitieron las 3.573 ejecuciones y las 832 comprobaciones defensivas descritas abajo. Pasaron las 14 regresiones de D01 y D02. Se verificó la conservación de los originales en las 64 combinaciones temporales. La aprobación cubre el diagnóstico técnico. F07 integral y M5.7.6.6.7.4 siguen abiertas.
